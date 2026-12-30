@@ -10,8 +10,8 @@ use super::{
     config::GateConfig,
     decision::{GateDecision, RejectReason, decide, incomplete},
     types::{
-        Depth, Floors, GateRequest, NamespacePolicy, PrincipalRecord, PrincipalType, RegistryFacts,
-        Sensitivity, TrustTier,
+        Depth, Floors, GateRequest, Grant, NamespacePolicy, PrincipalRecord, PrincipalType,
+        RegistryFacts, Sensitivity, TrustTier,
     },
 };
 
@@ -167,11 +167,15 @@ async fn look_up(pool: &PgPool, request: &GateRequest) -> Result<RegistryFacts, 
             n.min_confidence_procedural AS "procedural?",
             r.default_min_trust_tier    AS "role_minimum_tier?",
             p.principal_type            AS "principal_type?",
-            p.trust_tier                AS "trust_tier?"
+            p.trust_tier                AS "trust_tier?",
+            g.id                        AS "grant_id?"
         FROM (SELECT 1) AS request
         LEFT JOIN crucible_namespaces n ON n.namespace = $1
         LEFT JOIN crucible_role_classes r ON r.pack = n.governing_pack AND r.role_class = $2
         LEFT JOIN crucible_principal_trust p ON p.principal_id = $3
+        LEFT JOIN crucible_trust_grants g
+            ON g.principal_id = $3 AND g.namespace = $1
+            AND g.revoked_at IS NULL AND g.expires_at > now()
         "#,
         request.namespace,
         request.role_class,
@@ -209,6 +213,7 @@ async fn look_up(pool: &PgPool, request: &GateRequest) -> Result<RegistryFacts, 
         namespace,
         role_minimum_tier: row.role_minimum_tier.as_deref().map(tier).transpose()?,
         principal,
+        grant: row.grant_id.map(|id| Grant { id }),
     })
 }
 

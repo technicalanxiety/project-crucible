@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sensitivity_class, min_confidence_episodic, min_confidence_semantic,\n                min_confidence_procedural\n         FROM crucible_namespaces WHERE namespace = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sensitivity_class",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "min_confidence_episodic",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 2,
+        "name": "min_confidence_semantic",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 3,
+        "name": "min_confidence_procedural",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "09e80636da86f33585f230e6964908280aa98aac56487fef905becd45b66bcbd"
+}

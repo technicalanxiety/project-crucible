@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE crucible_trust_grants SET revoked_by = $3, revoke_reason = $4\n         WHERE principal_id = $1 AND namespace = $2\n             AND revoked_at IS NULL AND expires_at > now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ad5ce75c80d3cb19b88030ba442197e6dbc6552ed815e378e1d9425d3d30dfc5"
+}

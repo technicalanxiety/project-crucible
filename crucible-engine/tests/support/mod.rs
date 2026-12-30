@@ -10,6 +10,10 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+use crucible_engine::{
+    gate::PrincipalType,
+    operator::grants::{self, NewGrant},
+};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
@@ -154,4 +158,18 @@ pub async fn record_agent(owner: &mut PgConnection, tier: &str) -> String {
     .await
     .expect("record principal");
     principal
+}
+
+/// Grants a principal trust in a namespace, as an operator would.
+pub async fn grant_trust(principal: &str, namespace: &str) {
+    let new = NewGrant {
+        principal_id: principal.to_owned(),
+        principal_type: PrincipalType::Agent,
+        namespace: namespace.to_owned(),
+        days: 30,
+        reason: "test".to_owned(),
+    };
+    grants::grant(&mut operator().await, &gate::config(), &new, "test")
+        .await
+        .expect("grant");
 }

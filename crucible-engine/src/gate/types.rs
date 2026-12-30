@@ -1,6 +1,7 @@
 //! What a request claims, and what the registry knows about it.
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// Declares an enum whose text form is the same in the database, the
 /// configuration file and logs.
@@ -113,6 +114,17 @@ pub struct PrincipalRecord {
     pub trust_tier: TrustTier,
 }
 
+/// An operator's active grant for a principal in the requested namespace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Grant {
+    pub id: Uuid,
+}
+
+impl Grant {
+    /// The tier every grant gives. The database allows no other.
+    pub const TIER: TrustTier = TrustTier::Corroborated;
+}
+
 /// Everything the registry and trust ledger say about a request.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RegistryFacts {
@@ -122,4 +134,5 @@ pub struct RegistryFacts {
     pub role_minimum_tier: Option<TrustTier>,
     /// `None` if the principal is not in the ledger, which means unverified.
     pub principal: Option<PrincipalRecord>,
+    pub grant: Option<Grant>,
 }

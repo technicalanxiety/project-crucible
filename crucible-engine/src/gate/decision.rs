@@ -4,7 +4,10 @@ use serde::Serialize;
 
 use super::{
     config::GateConfig,
-    types::{Depth, Floors, GateRequest, PrincipalType, RegistryFacts, Sensitivity, TrustTier},
+    types::{
+        Depth, Floors, GateRequest, Grant, NamespacePolicy, PrincipalType, RegistryFacts,
+        Sensitivity, TrustTier,
+    },
 };
 
 /// What the gate decided, with everything needed to explain it later.
@@ -68,11 +71,27 @@ pub enum RejectReason {
     LookupTimedOut,
 }
 
+/// Where a principal's trust tier came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrustBasis {
+    /// Unverified: no trust from any source.
+    None,
+    Earned,
+    /// An operator granted more than the principal had earned.
+    Granted,
+}
+
 /// The values compared and the limit each rule set.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Evaluation {
     pub sensitivity: Sensitivity,
+    /// The tier used: the higher of earned and granted.
     pub trust_tier: TrustTier,
+    pub trust_basis: TrustBasis,
+    pub earned_tier: TrustTier,
+    /// The active grant for this namespace, whether or not it made a difference.
+    pub grant: Option<Grant>,
     pub tier_confidence: f64,
     pub floors: Floors,
     pub role_minimum_tier: TrustTier,
@@ -100,6 +119,28 @@ pub fn incomplete(request: &GateRequest) -> Option<RejectReason> {
     None
 }
 
+/// The deepest read whose floor a confidence value meets.
+fn floor_limit(floors: &Floors, confidence: f64) -> Option<Depth> {
+    Depth::ALL
+        .iter()
+        .copied()
+        .rfind(|&depth| confidence >= floors.for_depth(depth))
+}
+
+/// The deepest read a trust tier allows in a namespace, before the role class's
+/// own limit.
+#[must_use]
+pub fn namespace_limit(
+    policy: &NamespacePolicy,
+    tier: TrustTier,
+    config: &GateConfig,
+) -> Option<Depth> {
+    // `None` sorts below every depth, so the strictest limit is the minimum.
+    config
+        .max_depth(policy.sensitivity, tier)
+        .min(floor_limit(&policy.floors, config.tier_confidence(tier)))
+}
+
 /// Decides how deeply a request may read.
 #[must_use]
 pub fn decide(request: GateRequest, facts: &RegistryFacts, config: &GateConfig) -> GateDecision {
@@ -112,7 +153,7 @@ pub fn decide(request: GateRequest, facts: &RegistryFacts, config: &GateConfig) 
     let Some(role_minimum_tier) = facts.role_minimum_tier else {
         return GateDecision::rejected(request, RejectReason::UnknownRoleClass);
     };
-    let trust_tier = match facts.principal {
+    let earned_tier = match facts.principal {
         Some(principal) if principal.principal_type != request.principal_type => {
             return GateDecision::rejected(request, RejectReason::PrincipalTypeMismatch);
         }
@@ -120,20 +161,27 @@ pub fn decide(request: GateRequest, facts: &RegistryFacts, config: &GateConfig) 
         None => TrustTier::Unverified,
     };
 
+    let trust_tier = match facts.grant {
+        Some(_) => earned_tier.max(Grant::TIER),
+        None => earned_tier,
+    };
+    let trust_basis = if trust_tier > earned_tier {
+        TrustBasis::Granted
+    } else if earned_tier > TrustTier::Unverified {
+        TrustBasis::Earned
+    } else {
+        TrustBasis::None
+    };
     let tier_confidence = config.tier_confidence(trust_tier);
     let sensitivity_limit = config.max_depth(namespace.sensitivity, trust_tier);
-    let floor_limit = Depth::ALL
-        .iter()
-        .copied()
-        .rfind(|&depth| tier_confidence >= namespace.floors.for_depth(depth));
+    let floor_limit = floor_limit(&namespace.floors, tier_confidence);
     let role_limit = if trust_tier < role_minimum_tier {
         Depth::Procedural
     } else {
         Depth::Episodic
     };
 
-    // `None` sorts below every depth, so the strictest limit is the minimum.
-    let allowed = sensitivity_limit.min(floor_limit).min(Some(role_limit));
+    let allowed = namespace_limit(&namespace, trust_tier, config).min(Some(role_limit));
     let outcome = match allowed {
         None => Outcome::Reject {
             reason: RejectReason::NoDepthAllowed,
@@ -150,6 +198,9 @@ pub fn decide(request: GateRequest, facts: &RegistryFacts, config: &GateConfig) 
         evaluation: Some(Evaluation {
             sensitivity: namespace.sensitivity,
             trust_tier,
+            trust_basis,
+            earned_tier,
+            grant: facts.grant,
             tier_confidence,
             floors: namespace.floors,
             role_minimum_tier,
@@ -167,6 +218,7 @@ mod tests {
     use Depth::{Episodic, Procedural, Semantic};
     use Sensitivity::{High, Low, Medium};
     use TrustTier::{Corroborated, Established, Unverified};
+    use uuid::Uuid;
 
     const NO_FLOORS: Floors = Floors {
         episodic: 0.0,
@@ -206,6 +258,7 @@ mod tests {
                 principal_type: PrincipalType::Agent,
                 trust_tier: tier,
             }),
+            grant: None,
         }
     }
 
@@ -352,6 +405,9 @@ mod tests {
             serde_json::json!({
                 "sensitivity": "high",
                 "trust_tier": "corroborated",
+                "trust_basis": "earned",
+                "earned_tier": "corroborated",
+                "grant": null,
                 "tier_confidence": 0.80,
                 "floors": {"episodic": 0.85, "semantic": 0.65, "procedural": 0.40},
                 "role_minimum_tier": "unverified",
@@ -359,6 +415,66 @@ mod tests {
                 "floor_limit": "semantic",
                 "role_limit": "episodic",
             })
+        );
+    }
+
+    #[test]
+    fn a_grant_raises_trust_to_corroborated_and_no_further() {
+        let grant = Some(Grant { id: Uuid::nil() });
+        for (earned, trust_tier, basis) in [
+            (Unverified, Corroborated, TrustBasis::Granted),
+            (Corroborated, Corroborated, TrustBasis::Earned),
+            (Established, Established, TrustBasis::Earned),
+        ] {
+            for &sensitivity in Sensitivity::ALL {
+                for &depth in Depth::ALL {
+                    let granted = RegistryFacts {
+                        grant,
+                        ..facts(sensitivity, EXAMPLE_FLOORS, earned)
+                    };
+                    let decision = decide(request(depth), &granted, &config());
+                    assert_eq!(
+                        decision.outcome,
+                        outcome(depth, &facts(sensitivity, EXAMPLE_FLOORS, trust_tier))
+                    );
+                    let evaluation = decision.evaluation.expect("evaluated");
+                    assert_eq!(evaluation.trust_basis, basis);
+                    assert_eq!(evaluation.earned_tier, earned);
+                    assert_eq!(evaluation.grant, grant);
+                }
+            }
+        }
+        let none = decide(
+            request(Procedural),
+            &facts(Low, NO_FLOORS, Unverified),
+            &config(),
+        );
+        assert_eq!(
+            none.evaluation.expect("evaluated").trust_basis,
+            TrustBasis::None
+        );
+    }
+
+    #[test]
+    fn a_grant_does_not_pass_a_higher_floor_or_role_minimum() {
+        let high_floors = Floors {
+            episodic: 0.9,
+            semantic: 0.81,
+            procedural: 0.4,
+        };
+        let mut granted = facts(High, high_floors, Unverified);
+        granted.grant = Some(Grant { id: Uuid::nil() });
+        assert_eq!(
+            outcome(Semantic, &granted),
+            Outcome::Narrow { depth: Procedural }
+        );
+
+        granted = facts(High, NO_FLOORS, Unverified);
+        granted.grant = Some(Grant { id: Uuid::nil() });
+        granted.role_minimum_tier = Some(Established);
+        assert_eq!(
+            outcome(Semantic, &granted),
+            Outcome::Narrow { depth: Procedural }
         );
     }
 

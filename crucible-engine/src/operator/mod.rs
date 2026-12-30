@@ -1,9 +1,10 @@
-//! What operators can do: declare, and later grant, seed and inspect.
+//! What operators can do: declare namespaces and grant trust.
 //!
 //! These functions need a connection as `crucible_operator`. The engine never
 //! has one; `crucible-cli` does.
 
 pub mod declare;
+pub mod grants;
 
 use std::{fs, io::Read, path::Path};
 

@@ -10,9 +10,11 @@ mod service;
 mod types;
 
 pub use config::{GateConfig, GateConfigError};
-pub use decision::{Evaluation, GateDecision, Outcome, RejectReason, decide};
+pub use decision::{
+    Evaluation, GateDecision, Outcome, RejectReason, TrustBasis, decide, namespace_limit,
+};
 pub use service::{Authorization, AuthorizedRead, DECISION_TIMEOUT, Gate};
 pub use types::{
-    Depth, Floors, GateRequest, NamespacePolicy, PrincipalRecord, PrincipalType, RegistryFacts,
-    Sensitivity, TrustTier,
+    Depth, Floors, GateRequest, Grant, NamespacePolicy, PrincipalRecord, PrincipalType,
+    RegistryFacts, Sensitivity, TrustTier,
 };

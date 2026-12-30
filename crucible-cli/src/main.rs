@@ -2,12 +2,21 @@
 
 mod telemetry;
 
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+    io::{BufRead, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 use clap::{Args, Parser, Subcommand};
 use crucible_engine::{
     db::{ConnectError, connect},
-    operator::{OperatorError, declare, read_file},
+    gate::{Depth, GateConfig, GateConfigError, PrincipalType},
+    operator::{
+        OperatorError, declare,
+        grants::{self, MAX_DAYS, NewGrant, RecordedGrant},
+        read_file,
+    },
 };
 use sqlx::PgConnection;
 use telemetry::{TracingError, init_tracing};
@@ -37,6 +46,56 @@ enum Command {
         #[command(flatten)]
         operator: Operator,
     },
+    /// Grant a principal its first trust, or revoke it
+    #[command(subcommand)]
+    Trust(Trust),
+}
+
+#[derive(Debug, Subcommand)]
+enum Trust {
+    /// Raise a principal to corroborated in one namespace, for a limited time
+    Grant {
+        principal_id: String,
+        /// human, orchestrator or agent
+        #[arg(long = "type", value_name = "TYPE", value_parser = principal_type)]
+        principal_type: PrincipalType,
+        #[arg(long)]
+        namespace: String,
+        /// How long the grant lasts
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u16).range(1..=i64::from(MAX_DAYS)))]
+        days: u16,
+        /// Why this principal should be trusted here
+        #[arg(long)]
+        reason: String,
+        #[command(flatten)]
+        operator: Operator,
+        /// Do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+        /// The engine's gate rules, used to show what the grant changes
+        #[arg(long, env = "CRUCIBLE_GATE_CONFIG", default_value = "config/gate.toml")]
+        gate_config: PathBuf,
+    },
+    /// Revoke a principal's grant in one namespace
+    Revoke {
+        principal_id: String,
+        #[arg(long)]
+        namespace: String,
+        #[arg(long)]
+        reason: String,
+        #[command(flatten)]
+        operator: Operator,
+    },
+    /// List active grants
+    List {
+        /// Include expired and revoked grants
+        #[arg(long)]
+        all: bool,
+    },
+}
+
+fn principal_type(text: &str) -> Result<PrincipalType, String> {
+    PrincipalType::parse(text).ok_or_else(|| "use human, orchestrator or agent".to_owned())
 }
 
 #[derive(Debug, Args)]
@@ -56,7 +115,11 @@ enum CliError {
     #[error(transparent)]
     Connect(#[from] ConnectError),
     #[error(transparent)]
+    GateConfig(#[from] GateConfigError),
+    #[error(transparent)]
     Operator(#[from] OperatorError),
+    #[error("cancelled; nothing was changed")]
+    Cancelled,
 }
 
 impl CliError {
@@ -64,6 +127,7 @@ impl CliError {
         match self {
             Self::Tracing(_)
             | Self::MissingDatabaseUrl
+            | Self::GateConfig(_)
             | Self::Connect(ConnectError::InvalidUrl(_)) => ExitCode::from(EXIT_CONFIGURATION),
             _ => ExitCode::FAILURE,
         }
@@ -100,8 +164,111 @@ async fn run(command: Command) -> Result<(), CliError> {
             let added = declare::declare(&mut open().await?, &declaration, &operator.name).await?;
             report(&added, "Everything in the file is already declared");
         }
+        Command::Trust(command) => trust(command).await?,
     }
     Ok(())
+}
+
+async fn trust(command: Trust) -> Result<(), CliError> {
+    match command {
+        Trust::Grant {
+            principal_id,
+            principal_type,
+            namespace,
+            days,
+            reason,
+            operator,
+            yes,
+            gate_config,
+        } => {
+            let config = GateConfig::load(&gate_config)?;
+            let grant = NewGrant {
+                principal_id,
+                principal_type,
+                namespace,
+                days,
+                reason,
+            };
+            let mut connection = open().await?;
+            let effect = grants::preview(&mut connection, &config, &grant).await?;
+            println!(
+                "Deepest read for {} \"{}\" in \"{}\", before role limits:\n  now:             {}\n  with this grant: {}",
+                principal_type.as_str(),
+                grant.principal_id,
+                grant.namespace,
+                depth(effect.before),
+                depth(effect.after),
+            );
+            if !yes && !confirm("Grant corroborated trust? Type yes to continue: ") {
+                return Err(CliError::Cancelled);
+            }
+            let expires = grants::grant(&mut connection, &config, &grant, &operator.name).await?;
+            println!("Granted until {}", expires.format("%Y-%m-%d %H:%M UTC"));
+        }
+        Trust::Revoke {
+            principal_id,
+            namespace,
+            reason,
+            operator,
+        } => {
+            grants::revoke(
+                &mut open().await?,
+                &principal_id,
+                &namespace,
+                &reason,
+                &operator.name,
+            )
+            .await?;
+            println!("Revoked the grant for \"{principal_id}\" in \"{namespace}\"");
+        }
+        Trust::List { all } => {
+            let grants = grants::list(&mut open().await?, all).await?;
+            if grants.is_empty() {
+                println!("No {}grants", if all { "" } else { "active " });
+            }
+            for grant in &grants {
+                print_grant(grant);
+            }
+        }
+    }
+    Ok(())
+}
+
+const fn depth(depth: Option<Depth>) -> &'static str {
+    match depth {
+        Some(depth) => depth.as_str(),
+        None => "nothing",
+    }
+}
+
+fn print_grant(grant: &RecordedGrant) {
+    let day = "%Y-%m-%d";
+    println!(
+        "{} in {}: {} by {} on {}, expires {}\n  reason: {}",
+        grant.principal_id,
+        grant.namespace,
+        grant.trust_tier,
+        grant.granted_by,
+        grant.granted_at.format(day),
+        grant.expires_at.format(day),
+        grant.reason,
+    );
+    if let (Some(at), Some(by), Some(reason)) =
+        (&grant.revoked_at, &grant.revoked_by, &grant.revoke_reason)
+    {
+        println!("  revoked by {by} on {}: {reason}", at.format(day));
+    } else if !grant.active {
+        println!("  expired");
+    }
+}
+
+/// Asks a question on stderr. Anything but "yes", including no input at all,
+/// means no.
+fn confirm(question: &str) -> bool {
+    let mut error = std::io::stderr();
+    let _ = write!(error, "{question}").and_then(|()| error.flush());
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer).is_ok() && answer.trim() == "yes"
 }
 
 /// Environment only: a command-line URL would expose the password to anyone
