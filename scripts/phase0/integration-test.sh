@@ -19,7 +19,7 @@ test_compose exec -T postgres psql --quiet --single-transaction -v ON_ERROR_STOP
     -U "$POSTGRES_USER" -d "$POSTGRES_DB" <"$FIXTURE" >&2
 
 stage database-tests "Run the database tests"
-(cd "$REPO_ROOT" && cargo test --locked --package crucible-engine --test database_harness -- --ignored)
+(cd "$REPO_ROOT" && cargo test --locked --package crucible-engine --tests -- --ignored)
 
 stage audit-log "Check that pgAudit logged DDL and writes, and no passwords"
 test_compose logs --no-color postgres >"$WORK_DIR/postgres.log"

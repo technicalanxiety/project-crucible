@@ -143,9 +143,10 @@ start_test_database() {
     export CRUCIBLE_APP_DATABASE_URL="postgres://crucible_app:$CRUCIBLE_APP_PASSWORD@$address/$POSTGRES_DB"
 }
 
-# Schema without the random \restrict tokens that pg_dump adds to each dump.
+# Schema without SQLx's own table or the random \restrict tokens in each dump.
 dump_schema() {
-    test_compose exec -T postgres pg_dump --schema-only -U "$POSTGRES_USER" -d "$POSTGRES_DB" |
+    test_compose exec -T postgres pg_dump --schema-only --exclude-table=_sqlx_migrations \
+        -U "$POSTGRES_USER" -d "$POSTGRES_DB" |
         sed -E '/^\\(un)?restrict /d'
 }
 
@@ -158,22 +159,24 @@ require_no_pending() {
     fi
 }
 
-# Applies, reverts and reapplies the migrations. Only for a database started by
-# start_test_database, because it reverts real migrations.
+# Applies every migration, reverts them all, then reapplies them. Only for a
+# database started by start_test_database, because it reverts real migrations.
 verify_migrations() {
-    local latest info
+    local info
     [ -n "$TEST_PROJECT" ] || fail "migration verification needs a throwaway database"
     work_dir
+    dump_schema >"$WORK_DIR/empty.sql"
 
     stage migrate-apply "Apply all migrations with sqlx-cli"
     sqlx_migrate run
     require_no_pending "after applying all"
 
-    stage migrate-revert "Revert the latest migration and confirm it is pending"
-    latest="$(sqlx_migrate info | tail -n 1 | cut -d/ -f1)"
-    sqlx_migrate revert
+    stage migrate-revert "Revert every migration and confirm nothing is left behind"
+    sqlx_migrate revert --target-version 0
     info="$(sqlx_migrate info)"
-    [[ "$info" == *"$latest/pending"* ]] || fail "migration $latest is not pending after revert"
+    [[ "$info" != */installed* ]] || fail "some migrations are still applied after reverting all"
+    dump_schema >"$WORK_DIR/reverted.sql"
+    diff -u "$WORK_DIR/empty.sql" "$WORK_DIR/reverted.sql" >&2 || fail "reverting left changes behind"
 
     stage migrate-engine "Reapply with the engine and confirm sqlx-cli agrees"
     (cd "$REPO_ROOT" && cargo run --quiet --locked --package crucible-engine -- migrate)

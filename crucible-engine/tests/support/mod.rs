@@ -1,0 +1,80 @@
+//! Helpers for the tests that need PostgreSQL.
+
+// Each test file uses a different part of this module.
+#![allow(dead_code)]
+
+use std::{
+    env, process,
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+use sqlx::{Connection, PgConnection};
+
+pub fn url(variable: &str) -> String {
+    env::var(variable)
+        .unwrap_or_else(|_| panic!("{variable} is not set; run scripts/phase0/integration-test.sh"))
+}
+
+async fn connect(variable: &str) -> PgConnection {
+    PgConnection::connect(&url(variable))
+        .await
+        .unwrap_or_else(|error| panic!("could not connect with {variable}: {error}"))
+}
+
+/// Connects as the schema owner, which row-level security does not limit.
+pub async fn owner() -> PgConnection {
+    connect("DATABASE_URL").await
+}
+
+/// Connects as the engine's restricted role.
+pub async fn app() -> PgConnection {
+    connect("CRUCIBLE_APP_DATABASE_URL").await
+}
+
+/// A name no other test uses, so tests can share one database.
+pub fn unique(prefix: &str) -> String {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}-{}-{number}", process::id())
+}
+
+/// Declares a pack and returns its name.
+pub async fn declare_pack(owner: &mut PgConnection) -> String {
+    let pack = unique("pack");
+    sqlx::query("INSERT INTO crucible_predicate_packs (pack, description) VALUES ($1, 'test')")
+        .bind(&pack)
+        .execute(owner)
+        .await
+        .expect("declare pack");
+    pack
+}
+
+/// Declares a namespace with floors ordered episodic, semantic, procedural.
+pub async fn declare_namespace(
+    owner: &mut PgConnection,
+    pack: &str,
+    sensitivity: &str,
+    floors: [f64; 3],
+) -> String {
+    let namespace = unique("namespace");
+    sqlx::query(
+        r#"INSERT INTO crucible_namespaces (
+               namespace, sensitivity_class, min_confidence_episodic,
+               min_confidence_semantic, min_confidence_procedural,
+               governing_pack, declared_by, declaration_artifact)
+           VALUES ($1, $2, $3, $4, $5, $6, 'test', '{
+               "sensitivity_reason": "test",
+               "confidence_reasons": {"episodic": "t", "semantic": "t", "procedural": "t"}
+           }')"#,
+    )
+    .bind(&namespace)
+    .bind(sensitivity)
+    .bind(floors[0])
+    .bind(floors[1])
+    .bind(floors[2])
+    .bind(pack)
+    .execute(owner)
+    .await
+    .expect("declare namespace");
+    namespace
+}

@@ -1,6 +1,8 @@
 //! Tests that need PostgreSQL. Run them with `scripts/phase0/integration-test.sh`,
 //! which starts a throwaway database, migrates it and loads the fixture.
 
+mod support;
+
 use std::{env, fs, path::PathBuf, process, str::FromStr};
 
 use crucible_engine::migrate::apply_migrations;
@@ -9,26 +11,8 @@ use sqlx::{
     migrate::Migrator,
     postgres::{PgConnectOptions, PgRow},
 };
+use support::{app, owner, url};
 use uuid::Uuid;
-
-fn url(variable: &str) -> String {
-    env::var(variable)
-        .unwrap_or_else(|_| panic!("{variable} is not set; run scripts/phase0/integration-test.sh"))
-}
-
-async fn connect(variable: &str) -> PgConnection {
-    PgConnection::connect(&url(variable))
-        .await
-        .unwrap_or_else(|error| panic!("could not connect with {variable}: {error}"))
-}
-
-async fn owner() -> PgConnection {
-    connect("DATABASE_URL").await
-}
-
-async fn app() -> PgConnection {
-    connect("CRUCIBLE_APP_DATABASE_URL").await
-}
 
 async fn text(connection: &mut PgConnection, query: &str) -> String {
     sqlx::query_scalar(query)
