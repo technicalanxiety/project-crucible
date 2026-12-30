@@ -17,8 +17,8 @@ pub enum TracingError {
     InvalidFilter { env_var: String, reason: String },
 }
 
-/// Initializes structured JSON tracing from `env_var`, using `default_filter`
-/// when the variable is absent.
+/// Initializes structured JSON tracing on stderr from `env_var`, using
+/// `default_filter` when the variable is absent.
 ///
 /// A subscriber installed by this function or another library is treated as a
 /// controlled `AlreadyInstalled` outcome rather than a process-terminating
@@ -36,7 +36,12 @@ pub fn init_tracing(env_var: &str, default_filter: &str) -> Result<TracingInit, 
     };
 
     let filter = parse_filter(env_var, &configured_filter)?;
-    let subscriber = fmt::layer().json().with_target(true).with_filter(filter);
+    let subscriber = fmt::layer()
+        .json()
+        .flatten_event(true)
+        .with_writer(std::io::stderr)
+        .with_target(true)
+        .with_filter(filter);
 
     match tracing_subscriber::registry().with(subscriber).try_init() {
         Ok(()) => Ok(TracingInit::Installed),

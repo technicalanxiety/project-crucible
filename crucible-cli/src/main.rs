@@ -11,6 +11,9 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 struct Cli {}
 
 fn main() {
+    // Parsing first lets `--help`, `--version` and usage errors exit without logging.
+    let _cli = Cli::parse();
+
     if let Err(error) = init_tracing("RUST_LOG", "info") {
         eprintln!("failed to initialize tracing: {error}");
         std::process::exit(2);
@@ -22,8 +25,6 @@ fn main() {
         version = VERSION,
         "executable started"
     );
-
-    let _cli = Cli::parse();
 }
 
 #[cfg(test)]

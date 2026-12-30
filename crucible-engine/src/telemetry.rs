@@ -33,7 +33,7 @@ pub enum TracingError {
     },
 }
 
-/// Initializes structured JSON tracing from an environment filter.
+/// Initializes structured JSON tracing on stderr from an environment filter.
 ///
 /// If `env_var` is absent, `default_filter` is used. A subscriber that was
 /// installed by another component is reported as [`TracingInit::AlreadyInstalled`]
@@ -44,6 +44,7 @@ pub fn init_tracing(env_var: &str, default_filter: &str) -> Result<TracingInit, 
         fmt::layer()
             .json()
             .flatten_event(true)
+            .with_writer(std::io::stderr)
             .with_target(true)
             .with_level(true),
     );
