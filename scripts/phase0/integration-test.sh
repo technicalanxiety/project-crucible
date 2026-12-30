@@ -21,12 +21,14 @@ test_compose exec -T postgres psql --quiet --single-transaction -v ON_ERROR_STOP
 stage database-tests "Run the database tests"
 (cd "$REPO_ROOT" && cargo test --locked --package crucible-engine --tests -- --ignored)
 
-stage audit-log "Check that pgAudit logged DDL and writes, and no passwords"
+stage audit-log "Check that pgAudit logged DDL, writes and episode reads, and no passwords"
 test_compose logs --no-color postgres >"$WORK_DIR/postgres.log"
 for class in DDL WRITE; do
     grep -Eq "AUDIT: SESSION,[0-9]+,[0-9]+,$class," "$WORK_DIR/postgres.log" ||
         fail "no pgAudit $class entry in the PostgreSQL log"
 done
+grep -q "AUDIT: OBJECT,.*,READ,SELECT,TABLE,public.crucible_episodes" "$WORK_DIR/postgres.log" ||
+    fail "no pgAudit entry for reading episodes in the PostgreSQL log"
 for password in "$POSTGRES_PASSWORD" "$CRUCIBLE_APP_PASSWORD"; do
     if grep -Fq "$password" "$WORK_DIR/postgres.log"; then
         fail "a database password appears in the PostgreSQL log"

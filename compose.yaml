@@ -11,6 +11,9 @@ services:
       - pgaudit.log=ddl,write
       - -c
       - pgaudit.log_relation=on
+      # Logs reads of tables granted to this role; see the episodes migration.
+      - -c
+      - pgaudit.role=crucible_auditor
       - -c
       - logging_collector=off
     environment:

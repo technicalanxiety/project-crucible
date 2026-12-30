@@ -19,8 +19,8 @@ This is the working plan for Phase 1 and the only place its status is tracked. T
 |---|---|---|
 | 1 | Specification matches these decisions | Done |
 | 2 | Registry tables | Done |
-| 3 | Episodes with row-level security | Next |
-| 4 | Gate rules | Not started |
+| 3 | Episodes with row-level security | Done |
+| 4 | Gate rules | Next |
 | 5 | Gate connected to the database | Not started |
 | 6 | End-to-end proof and measurements | Not started |
 

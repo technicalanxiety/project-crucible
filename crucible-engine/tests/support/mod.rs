@@ -9,6 +9,7 @@ use std::{
 };
 
 use sqlx::{Connection, PgConnection};
+use uuid::Uuid;
 
 pub fn url(variable: &str) -> String {
     env::var(variable)
@@ -77,4 +78,26 @@ pub async fn declare_namespace(
     .await
     .expect("declare namespace");
     namespace
+}
+
+/// Adds an episode as the owner and returns its ID.
+pub async fn add_episode(owner: &mut PgConnection, namespace: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO crucible_episodes
+             (namespace, source, content, content_hash, occurred_at, ingestion_mode)
+         VALUES ($1, 'test', 'content', 'hash', now(), 'user_authored_seed')
+         RETURNING id",
+    )
+    .bind(namespace)
+    .fetch_one(owner)
+    .await
+    .expect("add episode")
+}
+
+/// Returns the IDs of every episode the connection can see, in order.
+pub async fn visible_episodes(connection: &mut PgConnection) -> Vec<Uuid> {
+    sqlx::query_scalar("SELECT id FROM crucible_episodes ORDER BY id")
+        .fetch_all(connection)
+        .await
+        .expect("read episodes")
 }
