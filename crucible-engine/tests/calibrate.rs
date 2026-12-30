@@ -213,6 +213,9 @@ async fn calibrating_again_changes_nothing() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn stopping_midway_loses_nothing() {
     let example = open_example().await;
+    // The turn to calibrate belongs to this connection from here on. Otherwise
+    // the calibration of another test could get to the locked rows first.
+    let mut connection = pause_calibration().await;
     let trusted = unique("trusted");
     grant_trust(&trusted, &example.namespace).await;
     state(
@@ -231,7 +234,6 @@ async fn stopping_midway_loses_nothing() {
         .execute(&mut *lock)
         .await
         .expect("lock");
-    let mut connection = calibrator().await;
     let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut connection)
         .await

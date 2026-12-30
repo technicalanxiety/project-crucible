@@ -30,6 +30,11 @@ stage harness "Run four test databases at the same time"
 require docker cargo
 work_dir
 echo "SELECT no_such_column;" >"$WORK_DIR/broken.sql"
+# Every cargo command replaces the engine's executable, and macOS kills a program
+# whose file is replaced as it starts. So all four runs use a copy.
+(cd "$REPO_ROOT" && cargo build --quiet --locked --package crucible-engine)
+cp "$REPO_ROOT/target/debug/crucible-engine" "$WORK_DIR/crucible-engine"
+export CRUCIBLE_TEST_ENGINE="$WORK_DIR/crucible-engine"
 
 "$HARNESS" >"$WORK_DIR/first.log" 2>&1 &
 first=$!

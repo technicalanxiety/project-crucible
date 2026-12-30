@@ -191,7 +191,11 @@ verify_migrations() {
     diff -u "$WORK_DIR/empty.sql" "$WORK_DIR/reverted.sql" >&2 || fail "reverting left changes behind"
 
     stage migrate-engine "Reapply with the engine and confirm sqlx-cli agrees"
-    (cd "$REPO_ROOT" && cargo run --quiet --locked --package crucible-engine -- migrate)
+    if [ -n "${CRUCIBLE_TEST_ENGINE:-}" ]; then
+        "$CRUCIBLE_TEST_ENGINE" migrate
+    else
+        (cd "$REPO_ROOT" && cargo run --quiet --locked --package crucible-engine -- migrate)
+    fi
     require_no_pending "after the engine applied them"
 
     stage migrate-repeat "Apply again and confirm the schema does not change"
