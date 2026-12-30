@@ -391,15 +391,23 @@ async fn add_fact(
         .or_else(|| sources.iter().map(|(_, at)| *at).min())
         .ok_or_else(|| OperatorError::Invalid(format!("the fact \"{statement}\" has no date")))?;
 
-    // The same fact replaced at or after this one's date is this fact's own
-    // history. Without this, loading an old file again would bring it back.
+    // The same fact replaced at or after this one's date, or with all of this
+    // one's evidence, is this fact's own history. Without this, loading an old
+    // file again would bring it back and reopen settled disputes.
+    let evidence: Vec<Uuid> = sources.iter().map(|(id, _)| *id).collect();
     let replaced = sqlx::query_scalar!(
         "SELECT f.id FROM crucible_facts f
          JOIN crucible_facts newer ON newer.id = f.superseded_by
          WHERE f.namespace = $1 AND f.subject_id = $2 AND f.predicate = $3
              AND f.object_id IS NOT DISTINCT FROM $4
              AND f.object_value IS NOT DISTINCT FROM $5
-             AND newer.valid_from >= $6
+             AND (newer.valid_from >= $6 OR NOT EXISTS (
+                 SELECT 1 FROM unnest($7::uuid[]) AS evidence (id)
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM crucible_fact_sources s
+                     WHERE s.fact_id = f.id AND s.episode_id = evidence.id
+                 )
+             ))
          ORDER BY newer.valid_from, f.id LIMIT 1",
         namespace,
         subject,
@@ -407,6 +415,7 @@ async fn add_fact(
         object,
         fact.value,
         valid_from,
+        &evidence,
     )
     .fetch_optional(&mut *connection)
     .await?;

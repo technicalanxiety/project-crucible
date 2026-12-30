@@ -22,7 +22,7 @@ This is the working plan for Phase 3 and the only place its status is tracked. T
 | 4 | Calibration: accepting facts | Done |
 | 5 | Earned trust | Done |
 | 6 | Disputes | Done |
-| 7 | Proof and measurements | Next |
+| 7 | Proof and measurements | Built, waiting for CI |
 
 Steps run as before: in order, each ending with its checks passing, this table updated and one commit to `main`.
 
@@ -97,6 +97,7 @@ The headers and checks before the gate are the same as for `crucible_think`.
 ## What this can't protect against
 
 - **Generated records.** The specification allows only records of what really happened, never a model's account of it. Crucible can't tell the difference. The agent's own software should call `crucible_learn` with the real tool output, not leave it to the model. The tool's description and the README will say so.
+- **One caller earning trust under many names.** Found while building Step 7. Anyone who knows a few facts that trusted sources will confirm can state them under any number of IDs, and each earns trust in that namespace. It only affects namespaces that let unverified principals record. The README describes it.
 - **A stolen trusted identity.** Whoever sends a trusted principal's ID is trusted. `--distrust` is the remedy once it is noticed.
 - **Copying through a second identity.** One ID could read facts and another repeat them. The first needs trust to read any, so this takes a principal that is already trusted.
 - **Secrets in tool output.** Crucible stores what it is sent. Records are visible only at episodic depth, but callers should remove secrets first.

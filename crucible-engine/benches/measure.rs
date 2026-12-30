@@ -1,5 +1,5 @@
-//! Measures the gate, row-level security and `crucible_think` against a real
-//! database. Run with `scripts/phase0/measure.sh`. Fails if a target is missed.
+//! Measures the gate, row-level security, both tools and calibration against a
+//! real database. Run with `scripts/phase0/measure.sh`. Fails if a target is missed.
 
 #[path = "../tests/support/mod.rs"]
 mod support;
@@ -12,6 +12,7 @@ use std::{
 
 use crucible_engine::{
     api::Limits,
+    calibrate::{Changes, calibrate},
     db::create_pool,
     gate::{Depth, Gate, GateRequest, Outcome, PrincipalType, RejectReason, Sensitivity},
     migrate::{MIGRATOR, apply_migrations},
@@ -19,7 +20,9 @@ use crucible_engine::{
 use serde_json::json;
 use sqlx::{Executor, PgConnection};
 use support::{
-    authorize, declare_example,
+    authorize,
+    calibrate::{PATIENCE, trust_config},
+    calibrator, declare_example,
     gate::config,
     grant_trust,
     mcp::{Engine, result},
@@ -35,6 +38,11 @@ const RUNS: usize = 3;
 const WARM_UP: usize = 200;
 const SAMPLES: usize = 1_000;
 const THINK_SAMPLES: usize = 300;
+
+/// Stated in one namespace, by this many principals of whom every tenth holds
+/// a grant. Each fact is stated by 20 of them.
+const STATED: i32 = 100_000;
+const STATED_BY: i32 = 200;
 
 /// Common words, so that it matches most facts in the namespace.
 const QUESTION: &str = "What does service-42 depend on?";
@@ -131,6 +139,49 @@ async fn add_memory(owner: &mut PgConnection) -> String {
         assert_eq!(rows, i64::from(ROWS), "{table}");
     }
     names.swap_remove(0)
+}
+
+/// Adds records that nobody has calibrated yet, with five stated facts each.
+async fn add_stated_facts(owner: &mut PgConnection) {
+    let declaration = declare_example(Sensitivity::Low).await;
+    let namespace = &declaration.namespaces[0].name;
+    for number in (0..STATED_BY).step_by(10) {
+        grant_trust(&format!("bench-{number}"), namespace).await;
+    }
+    for statement in [
+        "INSERT INTO crucible_episodes
+             (namespace, source, source_event_id, content, content_hash, occurred_at,
+              principal_id, principal_type, ingestion_mode)
+         SELECT $1, 'bench', n::text, 'observation ' || n, n::text, now(),
+                'bench-' || n % $3, 'agent', 'agent_observation'
+         FROM generate_series(0, $2 / 5 - 1) AS n",
+        // Principal p states the facts of group p / 20, over and over.
+        "INSERT INTO crucible_stated_facts
+             (id, namespace, episode_id, principal_id, pack, subject, subject_type, predicate,
+              object, object_type)
+         SELECT gen_random_uuid(), e.namespace, e.id, e.principal_id, n.governing_pack,
+                'group-' || (e.source_event_id::int % $3) / 20 || '-service-'
+                    || (e.source_event_id::int / $3) * 5 + i,
+                'service', 'depends_on', 'database-' || i, 'database'
+         FROM crucible_episodes e
+         JOIN crucible_namespaces n USING (namespace)
+         CROSS JOIN generate_series(0, 4) AS i
+         WHERE e.namespace = $1 AND $2 > 0",
+    ] {
+        sqlx::query(statement)
+            .bind(namespace)
+            .bind(STATED)
+            .bind(STATED_BY)
+            .execute(&mut *owner)
+            .await
+            .expect("add stated facts");
+    }
+    for table in ["episodes", "stated_facts"] {
+        owner
+            .execute(format!("VACUUM ANALYZE crucible_{table}").as_str())
+            .await
+            .expect("vacuum");
+    }
 }
 
 /// Reads 50 rows through an index. The queries name the namespace, as engine
@@ -234,7 +285,8 @@ async fn main() -> ExitCode {
         &mut owner,
         "Read 50 episodes",
         "SELECT id, content FROM crucible_episodes
-         WHERE namespace = $1 AND deleted_at IS NULL ORDER BY occurred_at DESC LIMIT 50",
+         WHERE namespace = $1 AND deleted_at IS NULL AND trusted
+         ORDER BY occurred_at DESC LIMIT 50",
         &namespace,
     )
     .await;
@@ -273,6 +325,55 @@ async fn main() -> ExitCode {
         thinks.push(summarize(&name, &runs));
     }
 
+    let mut runs = Vec::new();
+    for run in 0..RUNS {
+        let mut samples = Vec::with_capacity(THINK_SAMPLES);
+        for round in 0..20 + THINK_SAMPLES {
+            let facts: Vec<_> = (0..3)
+                .map(|n| {
+                    json!({"subject": format!("service-{round}"), "subject_type": "service",
+                           "predicate": "depends_on", "object": format!("service-{n}"),
+                           "object_type": "service"})
+                })
+                .collect();
+            let arguments = json!({
+                "namespace": namespace, "role_class": "reader", "declared_task": "measure",
+                "kind": "agent_observation", "event_id": format!("{run}-{round}"),
+                "occurred_at": "2026-12-01T10:00:00Z",
+                "record": {"tool": "measure", "output": "episode ".repeat(50),
+                           "outcome": "succeeded"},
+                "facts": facts,
+            });
+            let request = engine.learn(&established, &arguments);
+            let started = Instant::now();
+            let answer = result(request).await;
+            let elapsed = started.elapsed();
+            assert_eq!(answer["structuredContent"]["recorded"], true, "{answer}");
+            if round >= 20 {
+                samples.push(elapsed);
+            }
+        }
+        runs.push(sorted(samples));
+    }
+    let (learn_median, _) = summarize("crucible_learn over HTTP with three facts", &runs);
+
+    add_stated_facts(&mut owner).await;
+    let mut calibrator = calibrator().await;
+    let mut calibration = Vec::new();
+    for name in ["from scratch", "again, with nothing new"] {
+        let started = Instant::now();
+        let changes = calibrate(&mut calibrator, &trust_config(), PATIENCE)
+            .await
+            .expect("calibrate");
+        calibration.push(started.elapsed());
+        println!(
+            "Calibrating {STATED} stated facts {name}: {:?}",
+            started.elapsed()
+        );
+        println!("  {changes:?}");
+        assert_eq!(changes == Changes::default(), calibration.len() == 2);
+    }
+
     let (entries, bytes): (i64, i64) = sqlx::query_as(
         "SELECT count(*), pg_total_relation_size('crucible_audit_log') FROM crucible_audit_log",
     )
@@ -309,6 +410,14 @@ async fn main() -> ExitCode {
             thinks
                 .iter()
                 .all(|(_, p99)| *p99 < Duration::from_millis(100)),
+        ),
+        (
+            "crucible_learn median under 25 ms",
+            learn_median < Duration::from_millis(25),
+        ),
+        (
+            "calibrating 100,000 stated facts from scratch under a minute",
+            calibration[0] < Duration::from_secs(60),
         ),
     ] {
         println!("{}: {target}", if ok { "met" } else { "MISSED" });

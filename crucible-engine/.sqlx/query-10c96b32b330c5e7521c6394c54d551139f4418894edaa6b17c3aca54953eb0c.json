@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id FROM crucible_facts f\n         JOIN crucible_facts newer ON newer.id = f.superseded_by\n         WHERE f.namespace = $1 AND f.subject_id = $2 AND f.predicate = $3\n             AND f.object_id IS NOT DISTINCT FROM $4\n             AND f.object_value IS NOT DISTINCT FROM $5\n             AND (newer.valid_from >= $6 OR NOT EXISTS (\n                 SELECT 1 FROM unnest($7::uuid[]) AS evidence (id)\n                 WHERE NOT EXISTS (\n                     SELECT 1 FROM crucible_fact_sources s\n                     WHERE s.fact_id = f.id AND s.episode_id = evidence.id\n                 )\n             ))\n         ORDER BY newer.valid_from, f.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "10c96b32b330c5e7521c6394c54d551139f4418894edaa6b17c3aca54953eb0c"
+}

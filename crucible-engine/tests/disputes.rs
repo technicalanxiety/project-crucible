@@ -7,6 +7,7 @@ use crucible_engine::{
     gate::{Depth, TrustTier},
     operator::{
         disputes::{Dispute, Verdict, find, list, settle},
+        seed::{Loaded, seed},
         trust::show,
     },
     think::Content,
@@ -14,7 +15,7 @@ use crucible_engine::{
 use sqlx::PgConnection;
 use support::{
     calibrate::{calibrated, observe, open_example, owned_by, state},
-    denied, grant_trust, operator, owner,
+    denied, example_seed, grant_trust, operator, owner,
     think::{Example, think},
     unique,
 };
@@ -278,4 +279,46 @@ async fn only_what_the_operator_saw_is_settled_and_it_is_final() {
             .await
             .expect_err("final");
     assert!(error.to_string().contains("cannot be edited"), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs scripts/phase0/integration-test.sh"]
+async fn loading_a_seed_file_again_does_not_reopen_what_was_settled() {
+    let example = Example::load().await;
+    let mut operator = operator().await;
+    // The example disagrees with itself about who owns payments-api. Either
+    // value can win, whichever is older.
+    for winner in [0, 1] {
+        let example = if winner == 0 {
+            &example
+        } else {
+            &Example::load().await
+        };
+        let open = list(&mut operator, Some(&example.namespace))
+            .await
+            .expect("list");
+        assert_eq!(open.len(), 1);
+        let mut facts: Vec<_> = open[0].values.iter().collect();
+        facts.sort_by_key(|value| value.since);
+        let right = facts[winner].fact;
+        settle(
+            &mut operator,
+            &open[0],
+            right,
+            Verdict::Wrong,
+            "asked",
+            "ana",
+        )
+        .await
+        .expect("settle");
+
+        let loaded = seed(&mut operator, &example_seed(&example.namespace), "ana")
+            .await
+            .expect("load again");
+        assert_eq!(loaded, Loaded::default(), "winner {winner}");
+        let open = list(&mut operator, Some(&example.namespace))
+            .await
+            .expect("list");
+        assert_eq!(open, []);
+    }
 }

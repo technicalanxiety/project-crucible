@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Measures the gate, row-level security and crucible_think with 100,000 facts and
-# as many episodes, and fails if a target is missed. The targets assume the
+# Measures the gate, row-level security, both tools and calibration with 100,000
+# facts and as many episodes, and fails if a target is missed. The targets assume the
 # database is on the same Linux host. On a Mac, Docker runs it in a virtual
 # machine, which adds time to every query.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"

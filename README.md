@@ -30,7 +30,7 @@ Project Crucible is not a classifier of sensitivity or risk. It does not infer h
 
 ## Running It Locally
 
-You need Docker. This starts the engine, its database, Ollama and a proxy at `http://127.0.0.1:8080`:
+You need Docker. This starts the engine, its database, calibration, Ollama and a proxy at `http://127.0.0.1:8080`:
 
 ```bash
 cp .env.example .env
@@ -56,7 +56,31 @@ docker compose run --rm operator trust grant my-agent --type agent --namespace i
 
 Connect an MCP client to `http://127.0.0.1:8080/mcp` with the headers under [MCP Interface](#mcp-interface), sending `my-agent` as the principal ID. Ask it who owns payments-api in the `incidents` namespace, in the role `reader`. `docker compose run --rm operator audit list` then shows what was asked and allowed.
 
-`scripts/phase0/validate.sh` runs every check. `scripts/phase0/acceptance.sh` runs only the end-to-end proof that the gate limits what callers get.
+An agent can also record what it sees with `crucible_learn`. The example `service-catalog` namespace accepts records from anyone, and nobody is shown them until a trusted source agrees. Calibration works that out every five minutes, or right away with:
+
+```bash
+docker compose run --rm calibrator calibrate --once
+```
+
+These show what an agent has earned and where trusted sources disagree:
+
+```bash
+docker compose run --rm operator trust show my-agent
+```
+
+```bash
+docker compose run --rm operator dispute list
+```
+
+If you have a `.env` from an earlier version, add `CRUCIBLE_CALIBRATOR_PASSWORD` to it. A database that already exists also needs that password set, as PostgreSQL's own administrator, before the calibrator can log in:
+
+```bash
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v password="$CRUCIBLE_CALIBRATOR_PASSWORD"' <<'SQL'
+ALTER ROLE crucible_calibrator LOGIN PASSWORD :'password';
+SQL
+```
+
+`scripts/phase0/validate.sh` runs every check. `scripts/phase0/acceptance.sh` runs only the end-to-end proof that the gate limits what callers get and that strangers cannot earn trust from each other.
 
 ---
 
@@ -72,7 +96,7 @@ Each choice below is made for Crucible's own requirements: many concurrent princ
 | **Dashboard UI** | TypeScript + React (Vite) | Operational visibility for Decision Authority and solutioning teams, not for agents. Agents never consume the dashboard; it exists for the humans governing the system. |
 | **Database** | PostgreSQL 16 + pgvector + pgAudit | Single system of record. Row-level security (RLS) enforces namespace boundaries in the database, so isolation does not depend on every query being written correctly. |
 | **LLM Inference** | Ollama (local), frontier fallback under explicit policy | Local inference is default for cost, latency, and data locality. Frontier fallback is a routed escalation, never a default path, and operates only on the compiled context package, never on raw episodic content. See Section on Inference Routing. |
-| **Operator Tooling** | Rust (crucible-cli) | Declarations, trust grants, seeding and the audit log. Single language across the project simplifies build and deployment. |
+| **Operator Tooling** | Rust (crucible-cli) | Declarations, trust, disputes, seeding and the audit log. Single language across the project simplifies build and deployment. |
 | **Build Tooling** | Claude Code | Implementation. Not load-bearing to this spec. |
 
 ### Key Rust Crates
@@ -313,6 +337,7 @@ Operators use a database role of their own, `crucible_operator`, whose password 
 - **Generated records.** Crucible cannot tell a real tool result from one a model made up. The agent's own software should call `crucible_learn` with the real output, not leave it to the model.
 - **A stolen trusted identity.** Whoever sends a trusted principal's ID is trusted. `trust revoke --distrust` is the remedy once it is noticed.
 - **Copying through a second identity.** One ID could read facts and another state them. The first needs trust to read any, so this takes a principal that is already trusted.
+- **One caller earning trust under many names.** Every principal that stated a fact earns credit when trusted sources confirm it. Someone who knows a few facts that will be confirmed can state them under any number of IDs, and those IDs then count as separate trusted sources in that namespace. Only namespaces that let unverified principals record are open to this, which is why none does unless its declaration says so. `trust show` names the facts behind each tier, and `--distrust` undoes one.
 - **Secrets in tool output.** Crucible stores what it is sent, so callers should remove secrets first.
 
 ---
