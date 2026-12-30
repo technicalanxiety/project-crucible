@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every Phase 0 check. Passing means Phase 0 works on this computer.
+# Runs every check. Passing means Crucible works on this computer.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 cd "$REPO_ROOT"
 
@@ -28,15 +28,17 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 stage rust-tests "Run the Rust tests"
 cargo test --workspace --locked
 
-# The two Docker stages are independent and slow, so they run together. Job
+# The Docker stages are independent and slow, so they run together. Job
 # control gives each its own process group; see on_exit.
-stage docker "Run the database and full-stack checks"
+stage docker "Run the database, full-stack and acceptance checks"
 work_dir
 set -m
 scripts/phase0/harness-check.sh >"$WORK_DIR/database.log" 2>&1 &
 database=$!
 scripts/phase0/stack-smoke.sh >"$WORK_DIR/stack.log" 2>&1 &
 stack=$!
+scripts/phase0/acceptance.sh >"$WORK_DIR/acceptance.log" 2>&1 &
+acceptance=$!
 
 finish() {
     local status=0
@@ -47,5 +49,6 @@ finish() {
 }
 finish database "Database tests, isolation and cleanup" "$database"
 finish stack "Full local stack" "$stack"
+finish acceptance "What the gate lets callers read" "$acceptance"
 
-echo "Phase 0 validation passed." >&2
+echo "Validation passed." >&2

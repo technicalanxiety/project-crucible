@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod gate;
+pub mod mcp;
 pub mod think;
 
 use std::{

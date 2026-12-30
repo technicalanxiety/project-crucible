@@ -5,18 +5,26 @@
 mod support;
 
 use std::{
+    num::NonZeroU32,
     process::ExitCode,
     time::{Duration, Instant},
 };
 
 use crucible_engine::{
+    api::Limits,
     db::create_pool,
     gate::{Depth, Gate, GateRequest, Outcome, PrincipalType, RejectReason, Sensitivity},
     migrate::{MIGRATOR, apply_migrations},
-    think::{RankingConfig, ThinkRequest, Thinker},
 };
+use serde_json::json;
 use sqlx::{Executor, PgConnection};
-use support::{authorize, declare_example, gate::config, grant_trust, owner, record_agent, url};
+use support::{
+    authorize, declare_example,
+    gate::config,
+    grant_trust,
+    mcp::{Engine, result},
+    owner, record_agent, url,
+};
 
 const NAMESPACES: i32 = 10;
 /// Of facts and of episodes, over all namespaces.
@@ -179,8 +187,11 @@ async fn main() -> ExitCode {
     let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL"), 0).expect("valid URL");
     drop(pool.acquire().await.expect("connect"));
     let gate = Gate::new(config(), pool.clone());
-    let ranking = RankingConfig::parse(include_str!("../../config/ranking.toml")).expect("valid");
-    let thinker = Thinker::new(gate.clone(), ranking, pool);
+    let unlimited = Limits {
+        per_principal: NonZeroU32::MAX,
+        overall: NonZeroU32::MAX,
+    };
+    let engine = Engine::serve(gate.clone(), pool, unlimited).await;
     let request = |principal: &str, requested_depth| GateRequest {
         principal_type: PrincipalType::Agent,
         principal_id: principal.to_owned(),
@@ -236,31 +247,42 @@ async fn main() -> ExitCode {
     )
     .await;
 
-    let mut medians = Vec::new();
+    let mut thinks = Vec::new();
     for (principal, depth) in [(&granted, Depth::Semantic), (&established, Depth::Episodic)] {
         let mut runs = Vec::new();
         for _ in 0..RUNS {
             let mut samples = Vec::with_capacity(THINK_SAMPLES);
             for round in 0..20 + THINK_SAMPLES {
-                let request = ThinkRequest {
-                    gate: request(principal, depth),
-                    query: QUESTION.to_owned(),
-                };
+                let arguments = json!({
+                    "query": QUESTION, "namespace": namespace, "role_class": "reader",
+                    "declared_task": "measure", "requested_depth": depth,
+                });
+                let request = engine.think(principal, &arguments);
                 let started = Instant::now();
-                let answer = thinker.think(request).await.expect("answer");
+                let answer = result(request).await;
                 let elapsed = started.elapsed();
-                assert_eq!(answer.package.items.len(), 20);
+                let items = answer["structuredContent"]["package"]["items"].as_array();
+                assert_eq!(items.map(Vec::len), Some(20));
                 if round >= 20 {
                     samples.push(elapsed);
                 }
             }
             runs.push(sorted(samples));
         }
-        medians.push(summarize(
-            &format!("Think at {} depth", depth.as_str()),
-            &runs,
-        ));
+        let name = format!("crucible_think over HTTP at {} depth", depth.as_str());
+        thinks.push(summarize(&name, &runs));
     }
+
+    let (entries, bytes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), pg_total_relation_size('crucible_audit_log') FROM crucible_audit_log",
+    )
+    .fetch_one(&mut owner)
+    .await
+    .expect("audit log size");
+    println!(
+        "Audit log: {} bytes an entry with its indexes, over {entries} entries",
+        bytes / entries
+    );
 
     let mut met = true;
     for (target, ok) in [
@@ -277,8 +299,16 @@ async fn main() -> ExitCode {
             facts_cost < 5.0,
         ),
         (
-            "semantic think median under 10 ms",
-            medians[0].0 < Duration::from_millis(10),
+            "crucible_think median under 25 ms",
+            thinks
+                .iter()
+                .all(|(median, _)| *median < Duration::from_millis(25)),
+        ),
+        (
+            "crucible_think 99th percentile under 100 ms",
+            thinks
+                .iter()
+                .all(|(_, p99)| *p99 < Duration::from_millis(100)),
         ),
     ] {
         println!("{}: {target}", if ok { "met" } else { "MISSED" });

@@ -28,6 +28,38 @@ Project Crucible is not a classifier of sensitivity or risk. It does not infer h
 
 ---
 
+## Running It Locally
+
+You need Docker. This starts the engine, its database, Ollama and a proxy at `http://127.0.0.1:8080`:
+
+```bash
+cp .env.example .env
+```
+
+```bash
+docker compose up --build --detach --wait
+```
+
+A new system holds nothing and trusts nobody. These commands declare the example namespaces, load some content and grant one agent its first trust. Put your own name after `--operator`:
+
+```bash
+docker compose run --rm -T operator declare - --operator you < config/examples/incident-response.toml
+```
+
+```bash
+docker compose run --rm -T operator seed - --operator you < config/examples/incidents-seed.toml
+```
+
+```bash
+docker compose run --rm operator trust grant my-agent --type agent --namespace incidents --reason "Trying it out" --operator you
+```
+
+Connect an MCP client to `http://127.0.0.1:8080/mcp` with the headers under [MCP Interface](#mcp-interface), sending `my-agent` as the principal ID. Ask it who owns payments-api in the `incidents` namespace, in the role `reader`. `docker compose run --rm operator audit list` then shows what was asked and allowed.
+
+`scripts/phase0/validate.sh` runs every check. `scripts/phase0/acceptance.sh` runs only the end-to-end proof that the gate limits what callers get.
+
+---
+
 ## Technology Stack
 
 Each choice below is made for Crucible's own requirements: many concurrent principals, isolation enforced by the database, and inference that stays local by default.
