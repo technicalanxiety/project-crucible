@@ -14,8 +14,8 @@ This is the working plan for Phase 0 and the only place its status is tracked. [
 | 1 | Foundation fixes | Done |
 | 2 | Runnable engine | Done |
 | 3 | Database image, roles and migrations | Done |
-| 4 | Isolated database tests | Next |
-| 5 | Full local stack | Not started |
+| 4 | Isolated database tests | Done |
+| 5 | Full local stack | Next |
 | 6 | One validation command and CI | Not started |
 
 ## How the work runs
