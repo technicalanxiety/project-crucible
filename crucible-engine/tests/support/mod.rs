@@ -11,8 +11,12 @@ use std::{
 };
 
 use crucible_engine::{
-    gate::PrincipalType,
-    operator::grants::{self, NewGrant},
+    gate::{PrincipalType, Sensitivity},
+    operator::{
+        declare::{Declaration, declare},
+        grants::{self, NewGrant},
+        seed::Seed,
+    },
 };
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
@@ -172,4 +176,42 @@ pub async fn grant_trust(principal: &str, namespace: &str) {
     grants::grant(&mut operator().await, &gate::config(), &new, "test")
         .await
         .expect("grant");
+}
+
+/// A namespace with the example predicates, declared as an operator would.
+pub async fn declare_example(sensitivity: Sensitivity) -> Declaration {
+    let mut declaration: Declaration = toml::from_str(include_str!(
+        "../../../config/examples/incident-response.toml"
+    ))
+    .expect("valid example");
+    declaration.pack.name = unique("pack");
+    declaration.namespaces.truncate(1);
+    declaration.namespaces[0].name = unique("namespace");
+    declaration.namespaces[0].sensitivity = sensitivity;
+    declare(&mut operator().await, &declaration, "test")
+        .await
+        .expect("declare");
+    declaration
+}
+
+/// The shipped example content, for another namespace.
+pub fn example_seed(namespace: &str) -> Seed {
+    let mut seed: Seed =
+        toml::from_str(include_str!("../../../config/examples/incidents-seed.toml"))
+            .expect("valid example");
+    seed.namespace = namespace.to_owned();
+    seed
+}
+
+/// Limits a transaction as the gate would.
+pub async fn authorize(connection: &mut PgConnection, namespace: &str, depth: &str) {
+    sqlx::query(
+        "SELECT set_config('crucible.authorized_namespace', $1, true),
+                set_config('crucible.authorized_depth', $2, true)",
+    )
+    .bind(namespace)
+    .bind(depth)
+    .execute(connection)
+    .await
+    .expect("authorize");
 }

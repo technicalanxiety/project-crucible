@@ -1,0 +1,78 @@
+# Example content for the "incidents" namespace. Load it after declaring
+# incident-response.toml:
+#   docker compose run --rm -T operator seed - --operator <your name> \
+#       < config/examples/incidents-seed.toml
+
+namespace = "incidents"
+
+[[entity]]
+name = "payments-api"
+type = "service"
+
+[[entity]]
+name = "orders-db"
+type = "database"
+
+[[entity]]
+name = "platform-team"
+type = "team"
+
+[[entity]]
+name = "payments-team"
+type = "team"
+
+[[episode]]
+id = "INC-101"
+source = "incident-tracker"
+principal_id = "ana"
+occurred_at = 2026-11-03T09:20:00Z
+content = """
+payments-api returned errors for 14 minutes. orders-db had run out of connections.
+Customer Northwind Traders reported failed refunds.
+"""
+
+[[episode]]
+id = "INC-102"
+source = "incident-tracker"
+principal_id = "ben"
+occurred_at = 2026-12-08T22:05:00Z
+content = """
+orders-db failed over and payments-api could not write until it was restarted.
+The platform-team took ownership of the follow-up.
+"""
+
+[[episode]]
+id = "REVIEW-7"
+source = "service-review"
+principal_id = "cho"
+occurred_at = 2026-12-10T14:00:00Z
+content = "The service review lists payments-team as the owner of payments-api."
+
+# Two people reported this independently.
+[[fact]]
+subject = "payments-api"
+predicate = "depends_on"
+object = "orders-db"
+supported_by = ["INC-101", "INC-102"]
+
+# These two disagree, because a service has only one owner. Both are returned and
+# flagged until someone settles it.
+[[fact]]
+subject = "payments-api"
+predicate = "owned_by"
+object = "platform-team"
+supported_by = ["INC-102"]
+
+[[fact]]
+subject = "payments-api"
+predicate = "owned_by"
+object = "payments-team"
+supported_by = ["REVIEW-7"]
+
+[[procedure]]
+name = "Restore payments-api after a database failover"
+body = """
+1. Confirm that orders-db has a healthy primary.
+2. Restart payments-api one instance at a time.
+3. Check that new payments succeed before closing the incident.
+"""

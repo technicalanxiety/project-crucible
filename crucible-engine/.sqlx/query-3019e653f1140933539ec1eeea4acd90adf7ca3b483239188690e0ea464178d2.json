@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM crucible_facts\n         WHERE namespace = $1 AND subject_id = $2 AND predicate = $3\n             AND object_id IS NOT DISTINCT FROM $4 AND object_value IS NOT DISTINCT FROM $5\n             AND superseded_by IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3019e653f1140933539ec1eeea4acd90adf7ca3b483239188690e0ea464178d2"
+}

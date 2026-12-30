@@ -21,8 +21,8 @@ This is the working plan for Phase 2 and the only place its status is tracked. T
 | 1 | Specification matches these decisions | Done |
 | 2 | Operator role and declaration commands | Done |
 | 3 | Trust grants | Done |
-| 4 | Facts and procedures, with a seed command | Next |
-| 5 | Search, ranking, package and receipt | Not started |
+| 4 | Facts and procedures, with a seed command | Done |
+| 5 | Search, ranking, package and receipt | Next |
 | 6 | Audit log | Not started |
 | 7 | MCP endpoint | Not started |
 | 8 | Proof that the gate filters, and measurements | Not started |

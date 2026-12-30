@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crucible_facts\n             (namespace, pack, subject_id, predicate, object_id, object_value, statement,\n              valid_from)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56b04baac2eae096ff486c90000e9f42d29112390a347dc98f68ff1148a87574"
+}

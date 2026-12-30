@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id FROM crucible_facts f\n         JOIN crucible_facts newer ON newer.id = f.superseded_by\n         WHERE f.namespace = $1 AND f.subject_id = $2 AND f.predicate = $3\n             AND f.object_id IS NOT DISTINCT FROM $4\n             AND f.object_value IS NOT DISTINCT FROM $5\n             AND newer.valid_from >= $6\n         ORDER BY newer.valid_from, f.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b88ebafd65718c0910570f0fb5da1311b4e06abf6e7f5bb7346727ebd1a0a940"
+}

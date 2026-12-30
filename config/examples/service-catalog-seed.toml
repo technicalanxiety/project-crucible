@@ -1,0 +1,31 @@
+# Example content for the "service-catalog" namespace. See incidents-seed.toml.
+
+namespace = "service-catalog"
+
+[[entity]]
+name = "payments-api"
+type = "service"
+
+[[entity]]
+name = "payments-team"
+type = "team"
+
+[[episode]]
+id = "CHG-55"
+source = "change-log"
+principal_id = "dee"
+occurred_at = 2026-10-01T08:00:00Z
+content = "Dee moved payments-api to the payments-team after the reorganization."
+
+[[fact]]
+subject = "payments-api"
+predicate = "owned_by"
+object = "payments-team"
+supported_by = ["CHG-55"]
+
+[[procedure]]
+name = "Request access to payments-api"
+body = """
+Open a request in the access portal and choose payments-api. The owning team
+answers within one working day.
+"""

@@ -15,7 +15,7 @@ use crucible_engine::{
     operator::{
         OperatorError, declare,
         grants::{self, MAX_DAYS, NewGrant, RecordedGrant},
-        read_file,
+        read_file, seed,
     },
 };
 use sqlx::PgConnection;
@@ -42,6 +42,13 @@ enum Command {
     /// Declare a pack with its role classes, predicates and namespaces
     Declare {
         /// TOML file to apply, or - to read standard input
+        file: PathBuf,
+        #[command(flatten)]
+        operator: Operator,
+    },
+    /// Load episodes, facts and procedures that a person wrote
+    Seed {
+        /// TOML file to load, or - to read standard input
         file: PathBuf,
         #[command(flatten)]
         operator: Operator,
@@ -163,6 +170,23 @@ async fn run(command: Command) -> Result<(), CliError> {
             let declaration = read_file(&file)?;
             let added = declare::declare(&mut open().await?, &declaration, &operator.name).await?;
             report(&added, "Everything in the file is already declared");
+        }
+        Command::Seed { file, operator } => {
+            let contents = read_file(&file)?;
+            let loaded = seed::seed(&mut open().await?, &contents, &operator.name).await?;
+            let added: Vec<String> = [
+                (loaded.entities, "entities"),
+                (loaded.episodes, "episodes"),
+                (loaded.facts, "facts"),
+                (loaded.evidence, "links from facts to episodes"),
+                (loaded.replaced, "replacements of older facts"),
+                (loaded.procedures, "procedures"),
+            ]
+            .iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, what)| format!("{count} {what}"))
+            .collect();
+            report(&added, "Everything in the file is already loaded");
         }
         Command::Trust(command) => trust(command).await?,
     }

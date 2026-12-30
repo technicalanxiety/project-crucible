@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, valid_from, superseded_by FROM crucible_facts\n         WHERE namespace = $1 AND subject_id = $2 AND predicate = $3\n             AND object_id IS NOT DISTINCT FROM $4 AND object_value IS NOT DISTINCT FROM $5\n             AND (superseded_by IS NULL OR superseded_by = $6)\n         ORDER BY superseded_by NULLS LAST LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "valid_from",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "superseded_by",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "53b2de812fff0b00ca1b7c6140a820a4706c5da7d45c6eea965d325c5eb49f54"
+}

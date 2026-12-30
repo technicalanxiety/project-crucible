@@ -1,10 +1,11 @@
-//! What operators can do: declare namespaces and grant trust.
+//! What operators can do: declare namespaces, grant trust and seed memory.
 //!
 //! These functions need a connection as `crucible_operator`. The engine never
 //! has one; `crucible-cli` does.
 
 pub mod declare;
 pub mod grants;
+pub mod seed;
 
 use std::{fs, io::Read, path::Path};
 
@@ -80,11 +81,16 @@ fn check_name(what: &str, name: &str) -> Result<(), OperatorError> {
     Err(OperatorError::Invalid(format!("{what} {problem}")))
 }
 
-/// Checks text written for people.
+/// Checks a reason or description.
 fn check_text(what: &str, text: &str) -> Result<(), OperatorError> {
+    check_length(what, text, MAX_REASON)
+}
+
+/// Checks text written for people.
+fn check_length(what: &str, text: &str, limit: usize) -> Result<(), OperatorError> {
     let problem = if text.trim().is_empty() {
         "is empty"
-    } else if text.len() > MAX_REASON {
+    } else if text.len() > limit {
         "is too long"
     } else if text.contains('\0') {
         "contains a null character"
