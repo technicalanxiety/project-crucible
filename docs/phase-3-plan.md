@@ -16,8 +16,8 @@ This is the working plan for Phase 3 and the only place its status is tracked. T
 
 | Step | Delivers | State |
 |---|---|---|
-| 1 | Specification matches these decisions | In progress |
-| 2 | Permission to record, enforced by the database | Not started |
+| 1 | Specification matches these decisions | Done |
+| 2 | Permission to record, enforced by the database | Next |
 | 3 | `crucible_learn` | Not started |
 | 4 | Calibration: accepting facts | Not started |
 | 5 | Earned trust | Not started |
@@ -92,7 +92,7 @@ The headers and checks before the gate are the same as for `crucible_think`.
 | `event_id` | Yes | The caller's own ID for this event |
 | `occurred_at` | Yes | When it happened, with an offset. Not in the future |
 | `record` | Yes | For an observation: the tool, its output and the outcome. For a conversation: the text |
-| `facts` | No | Up to 20, each a subject, predicate and value. A new entity also needs a type |
+| `facts` | No | Up to 20, each a subject, predicate and value, with the type of each entity |
 
 ## What this can't protect against
 
@@ -109,6 +109,12 @@ The headers and checks before the gate are the same as for `crucible_think`.
 - Replace the Phase 3 section of the implementation plan with a link to this one.
 
 **Done when** the README defines every Phase 3 table, argument and setting, and agrees with this plan.
+
+**What happened.** Writing the full definitions closed three gaps:
+
+- **Records follow the same rule as facts.** Hiding a stranger's stated fact is pointless if its record, which says the same thing, can be read. Nobody sees a record unless a trusted principal made it.
+- **Types are always required.** Asking for a type only when an entity is new would tell callers which entities exist.
+- **Recorded events and seeds have separate event IDs.** Otherwise a stranger could use an ID first and block an operator from seeding it.
 
 ### Step 2: Permission to record, enforced by the database
 

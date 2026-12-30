@@ -1,10 +1,10 @@
 ## Project Crucible Implementation Plan
 
-This plan covers the five phases that follow the [Crucible specification](README.md). Each phase gets its own working plan before it is built: [Phase 0](docs/phase-0-plan.md), [Phase 1](docs/phase-1-plan.md) and [Phase 2](docs/phase-2-plan.md).
+This plan covers the five phases that follow the [Crucible specification](README.md). Each phase gets its own working plan before it is built: [Phase 0](docs/phase-0-plan.md), [Phase 1](docs/phase-1-plan.md), [Phase 2](docs/phase-2-plan.md) and [Phase 3](docs/phase-3-plan.md).
 
 Crucible is a standalone system. It is not a fork or extension of Loom, and it does not copy or depend on Loom's code, schema or migrations.
 
-> **Phases 3–5 below need replanning.** They were written as changes to an existing engine, so they describe ingestion, extraction, a scheduler and the dashboard as if they already existed. Crucible has none of these yet, and the time estimates leave them out. Replan each phase before starting it.
+> **Phases 4 and 5 below need replanning.** They were written as changes to an existing engine, so they describe extraction and the dashboard as if they already existed. Crucible has neither yet, and the time estimates leave them out. Replan each phase before starting it.
 
 ---
 
@@ -13,7 +13,7 @@ Crucible is a standalone system. It is not a fork or extension of Loom, and it d
 Project Crucible is built around three ideas:
 1. **Multi-principal isolation** via Row-Level Security and principal identity tracking
 2. **Stage 0 Confidence Gate** that evaluates trust before retrieval proceeds
-3. **Principal Trust Ledger** that empirically calibrates confidence over time through corroboration
+3. **Principal Trust Ledger** that raises trust as independent, trusted sources confirm what a principal states
 
 The spec intentionally defers identity verification (handled by external IAM) while building an evidence-based trust system inside Project Crucible. All five phases have been designed for incremental delivery with clear gating criteria.
 
@@ -28,7 +28,7 @@ Phase 1: Schema + Stage 0 Skeleton
   ↓ (must complete before Phase 2)
 Phase 2: Operator Trust, Compiled Memory and Receipts ← GATE GATING MILESTONE
   ↓ (must complete before Phase 3)
-Phase 3: Agent Observation + Trust Calibration
+Phase 3: Recording and Earned Trust
   ↓ (can run in parallel with Phase 4)
 Phase 4: Inference Routing
   ↓ (can run in parallel with Phase 5)
@@ -55,158 +55,9 @@ Operator commands, the facts and procedures that can be read, and `crucible_thin
 
 ---
 
-## Phase 3: Agent Observation Ingestion + Trust Calibration
+## Phase 3: Recording and Earned Trust
 
-**Timeline estimate:** 3-4 weeks  
-**Prerequisite:** Phase 2 gate is working and actually filtering
-
-### Milestones
-
-#### 3.1 Agent Observation Ingestion Mode
-
-Extend `src/types/ingestion.rs`:
-
-```rust
-pub enum IngestionMode {
-    UserAuthoredSeed,
-    VendorImport,
-    LiveMcpCapture,
-    AgentObservation,  // ← NEW
-}
-```
-
-Modify `src/api/mcp.rs::handle_crucible_learn()` to accept agent-formatted payloads:
-
-**Agent observation payload (new request variant):**
-```json
-{
-  "content": "{\"tool_call\": \"query_database\", \"result\": {...}}",
-  "source": "agent-id-xyz",
-  "namespace": "production_incidents",
-  "ingestion_mode": "agent_observation",
-  "principal_id": "agent-id-xyz",
-  "occurred_at": "2025-06-24T10:15:00Z",
-  "metadata": {
-    "agent_instance": "incident-responder-v2",
-    "confidence": 0.95
-  }
-}
-```
-
-**Validation:**
-- `principal_id` is required for agent_observation (reject if missing)
-- `content` must be non-empty (cannot be LLM summarization, but this is trust-based)
-- Payload shape validated against agent-specific schema if available
-
-**Completion criteria:**
-- `crucible_learn` accepts agent_observation mode
-- Principal_id is required and validated
-- Ingestion mode is enforced in database constraint
-- Integration test: POST agent observation, verify episode enters table with `ingestion_mode='agent_observation'` and `principal_id` set
-
----
-
-#### 3.2 Corroboration/Contradiction Detection
-
-Create `src/pipeline/offline/trust_calibration.rs`:
-
-**New module functions:**
-```rust
-pub async fn detect_corroboration_or_contradiction(
-    newly_ingested_episode_id: Uuid,
-    pools: &DbPools,
-) -> Result<TrustDelta, TrustCalibrationError> {
-    // 1. Extract facts from the new episode
-    // 2. Search for existing facts that match these entities/relationships
-    // 3. For each match:
-    //    - Same fact (entities + predicate + object) = CORROBORATION
-    //    - Contradicting fact (superseded_by set) = CONTRADICTION
-    // 4. Return TrustDelta { corroboration_count, contradiction_count }
-}
-
-pub struct TrustDelta {
-    pub corroboration_count: i32,
-    pub contradiction_count: i32,
-}
-```
-
-**Integration into offline pipeline (in `src/pipeline/offline/ingest.rs`):**
-- After extraction, if episode is agent_observation mode, call `detect_corroboration_or_contradiction`
-- Do NOT update trust tier synchronously; queue for batch recalculation
-
-**Completion criteria:**
-- Unit test: ingest episode corroborating existing fact, verify corroboration_count increments
-- Unit test: ingest episode contradicting existing fact, verify contradiction_count increments
-- Integration test: agent observation corroborates human-seeded fact, trust delta captured in audit
-
----
-
-#### 3.3 Scheduled Trust Tier Recalculation
-
-Create scheduled offline task in `src/worker/scheduler.rs`:
-
-**Scheduled task (runs every 6 hours, configurable):**
-```rust
-pub async fn recalculate_trust_tiers(pools: &DbPools) -> Result<TrustRecalcResult, WorkerError> {
-    // For each principal in crucible_principal_trust:
-    //   1. Sum corroboration_count and contradiction_count from all episodes
-    //   2. Compute trust_tier:
-    //      - unverified: 0 corroborations
-    //      - corroborated: 1+ corroborations, no contradictions (or ratio > 5:1)
-    //      - established: 5+ corroborations, multiple independent sources, ratio > 10:1
-    //   3. Update crucible_principal_trust with new tier and last_recalculated_at
-    //   4. Log to crucible_audit_log
-}
-
-pub struct TrustRecalcResult {
-    pub principals_processed: i32,
-    pub tier_promotions: i32,
-    pub tier_demotions: i32,
-}
-```
-
-**Recalculation logic:**
-- Trust tier is NOT a single function of counts. Thresholds are:
-  - `unverified`: 0 total corroborations (default for new principals)
-  - `corroborated`: ≥1 corroboration, corroboration:contradiction ratio ≥ 5:1
-  - `established`: ≥5 corroborations, ≥2 independent sources, ratio ≥ 10:1
-- Recalculation is offline, not synchronous, so gate uses trust tier as of last sweep
-- New tier is available at next gate evaluation after sweep completes
-
-**Dormancy & Drift Sweep (bonus):**
-- Scan namespaces for fact staleness (no updates in 90 days)
-- Scan principals for activity staleness (no new observations in 180 days)
-- Log dormancy alerts to dashboard
-- (Optional for v1, but mentioned in spec; flag as "defer if time-constrained")
-
-**Completion criteria:**
-- Scheduled task runs every 6 hours by default
-- Test: create 6 agent observations from same principal, alternating corroboration/contradiction, verify trust tier progression
-- Audit log captures recalculation results per principal
-- Dashboard can view trust tier timeline for a given principal
-
----
-
-### Test Strategy for Phase 3
-
-**Unit tests:**
-- Corroboration detection: same fact, contradicting fact, unrelated fact
-- Trust tier recalculation: all three tier transitions
-- Dormancy sweep: namespace staleness threshold
-
-**Integration tests:**
-- Agent observation ingestion through full offline pipeline
-- Corroboration increments trust tier over time
-- Contradiction prevents tier advancement
-- Dormancy sweep flags stale namespaces
-
-**Manual acceptance criteria:**
-- Deploy Phases 1-3 to Docker Compose
-- Create agent principal, submit 10 agent observations
-- Half corroborate human-seeded facts, half contradict them
-- Wait for scheduled trust recalculation (or trigger manually)
-- Verify trust tier reflects corroboration/contradiction ratio
-- Dashboard shows trust tier history with decision rationale
+`crucible_learn`, calibration of facts and trust in a process of its own, and operator settlement of disputes. Its steps, decisions and status are in [docs/phase-3-plan.md](docs/phase-3-plan.md).
 
 ---
 
@@ -458,12 +309,6 @@ GET /dashboard/inference-policies
 
 ## Architectural Decision Points Requiring Early Validation
 
-### 3. **Trust Tier Thresholds (Phase 3, Week 1)**
-- **Decision:** Hardcode thresholds (1 corroboration → corroborated, 5 → established) vs. configurable
-- **Risk:** Wrong thresholds make gate useless (too permissive) or paralyzing (too strict)
-- **Validation:** During Phase 3, collect metrics on actual corroboration/contradiction rates in test data
-- **Exit criteria:** Adjust thresholds based on observed distributions before Phase 4
-
 ### 4. **Frontier Escalation Scope (Phase 4, Week 1)**
 - **Decision:** Allow escalation only for classification/extraction, never for compilation or retrieval
 - **Risk:** Pressure to escalate retrieval or compilation to frontier models
@@ -479,12 +324,6 @@ GET /dashboard/inference-policies
 ---
 
 ## Testing Strategy by Phase
-
-### Phase 3: Agent Observation + Trust Calibration
-- **Unit:** Corroboration/contradiction detection, trust tier recalculation
-- **Integration:** Agent observation ingestion, trust tier progression over time
-- **Manual:** Dashboard shows trust tier history, trust ledger increments match expectations
-- **Acceptance:** Trust system works end-to-end, tiers advance based on evidence
 
 ### Phase 4: Inference Routing
 - **Unit:** Escalation policy evaluation, route selection
@@ -611,7 +450,7 @@ SQLx reads everything before the first underscore as the migration's version, an
 Week 0-1:   Phase 0  → Workspace Scaffolding (CI, test harness, migration runner)
 Week 1-3:   Phase 1  → Schema + Gate Skeleton
 Week 4-7:   Phase 2  → Operator Trust, Compiled Memory, Receipts [GATING: Gate must filter]
-Week 8-11:  Phase 3  → Agent Observation + Trust Calibration
+Week 8-11:  Phase 3  → Recording and Earned Trust
 Week 12-14: Phase 4  → Inference Routing [GATING: No raw content to frontier]
 Week 15-18: Phase 5  → Dashboard [SHIP v1]
 ```
