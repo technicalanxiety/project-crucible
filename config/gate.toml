@@ -1,0 +1,27 @@
+# Rules for the confidence gate. The engine reads this file when it starts and
+# refuses to start if anything is missing, unknown or contradictory.
+# README.md, "Gate Rules", explains how the rules combine.
+
+# How much confidence each trust tier carries. Compared with the minimum each
+# namespace declares for a depth.
+[tier_confidence]
+unverified = 0.40
+corroborated = 0.80
+established = 0.95
+
+# The deepest read allowed for each namespace sensitivity and trust tier:
+# "none", "procedural", "semantic" or "episodic".
+[max_depth.high]
+unverified = "none"
+corroborated = "semantic"
+established = "episodic"
+
+[max_depth.medium]
+unverified = "procedural"
+corroborated = "semantic"
+established = "episodic"
+
+[max_depth.low]
+unverified = "procedural"
+corroborated = "episodic"
+established = "episodic"

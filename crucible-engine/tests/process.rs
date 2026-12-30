@@ -1,6 +1,7 @@
 //! Runs the real engine executable and checks its logs, probes and exit codes.
 
 use std::{
+    env, fs,
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpListener},
     process::{Child, ChildStderr, Command, ExitStatus, Output, Stdio},
@@ -11,6 +12,7 @@ use std::{
 use serde_json::Value;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const SHIPPED_GATE_CONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../config/gate.toml");
 
 fn engine(args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_crucible-engine"));
@@ -18,7 +20,8 @@ fn engine(args: &[&str]) -> Command {
         .args(args)
         .env_remove("RUST_LOG")
         .env_remove("OLLAMA_BASE_URL")
-        .env_remove("DATABASE_URL");
+        .env_remove("DATABASE_URL")
+        .env("CRUCIBLE_GATE_CONFIG", SHIPPED_GATE_CONFIG);
     command
 }
 
@@ -170,6 +173,27 @@ fn serve_reports_an_address_that_is_in_use() {
     let output = run(&["serve", "--listen", &address]);
 
     assert_failure(&output, 1, &format!("could not listen on {address}"));
+}
+
+#[test]
+fn serve_refuses_to_start_without_valid_gate_rules() {
+    let invalid = env::temp_dir().join(format!("crucible-gate-{}.toml", std::process::id()));
+    fs::write(&invalid, "[tier_confidence]\nunverified = 2\n").expect("write configuration");
+
+    for (path, message) in [
+        ("no/such/gate.toml", "no/such/gate.toml"),
+        (
+            invalid.to_str().expect("UTF-8 path"),
+            "gate configuration is not valid",
+        ),
+    ] {
+        // With and without the mode name, which is optional.
+        for mode in [&["serve"][..], &[]] {
+            let args = [mode, &["--listen", "127.0.0.1:0", "--gate-config", path]].concat();
+            assert_failure(&run(&args), 2, message);
+        }
+    }
+    fs::remove_file(invalid).expect("remove configuration");
 }
 
 #[test]

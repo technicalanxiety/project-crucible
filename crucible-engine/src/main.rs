@@ -1,9 +1,10 @@
 //! Project Crucible engine executable: HTTP service and container probes.
 
-use std::{net::SocketAddr, process::ExitCode, time::Duration};
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode, time::Duration};
 
 use clap::{Args, Parser, Subcommand};
 use crucible_engine::{
+    gate::{GateConfig, GateConfigError},
     health::{HealthProbeError, health_router, probe_health},
     migrate::{MIGRATOR, MigrationError, apply_migrations},
     ollama::{OllamaConnectivityError, check_ollama},
@@ -24,9 +25,13 @@ const EXIT_CONFIGURATION: u8 = 2;
 
 #[derive(Debug, Parser)]
 #[command(name = EXECUTABLE_NAME, version = VERSION, about = "Project Crucible engine")]
+#[command(args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
     mode: Option<Mode>,
+
+    #[command(flatten)]
+    serve: ServeArgs,
 }
 
 #[derive(Debug, Subcommand)]
@@ -60,6 +65,9 @@ struct ServeArgs {
     /// Address and port to listen on
     #[arg(long, default_value = "127.0.0.1:8080")]
     listen: SocketAddr,
+    /// Gate rules to load at startup
+    #[arg(long, env = "CRUCIBLE_GATE_CONFIG", default_value = "config/gate.toml")]
+    gate_config: PathBuf,
 }
 
 /// Failures reported to the operator. Messages never include URLs, which may
@@ -68,6 +76,8 @@ struct ServeArgs {
 enum EngineError {
     #[error("--url must be a valid http or https URL")]
     InvalidUrl,
+    #[error(transparent)]
+    GateConfig(#[from] GateConfigError),
     #[error("could not listen on {address}: {source}")]
     Listen {
         address: SocketAddr,
@@ -91,6 +101,7 @@ impl EngineError {
     fn exit_code(&self) -> ExitCode {
         match self {
             Self::InvalidUrl
+            | Self::GateConfig(_)
             | Self::MissingDatabaseUrl
             | Self::Migration(MigrationError::InvalidUrl) => ExitCode::from(EXIT_CONFIGURATION),
             _ => ExitCode::FAILURE,
@@ -109,7 +120,7 @@ async fn main() -> ExitCode {
     }
     emit_startup_event(EXECUTABLE_NAME, VERSION);
 
-    match run(cli.mode).await {
+    match run(cli.mode.unwrap_or(Mode::Serve(cli.serve))).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Written directly so the reason is visible whatever the log filter is.
@@ -119,16 +130,10 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(mode: Option<Mode>) -> Result<(), EngineError> {
+async fn run(mode: Mode) -> Result<(), EngineError> {
     match mode {
-        None => {
-            let defaults = ServeArgs {
-                listen: SocketAddr::from(([127, 0, 0, 1], 8080)),
-            };
-            serve(defaults).await
-        }
-        Some(Mode::Serve(args)) => serve(args).await,
-        Some(Mode::Migrate) => {
+        Mode::Serve(args) => serve(args).await,
+        Mode::Migrate => {
             // Environment only: a command-line URL would expose the password to
             // anyone listing processes.
             let url = std::env::var("DATABASE_URL").map_err(|_| EngineError::MissingDatabaseUrl)?;
@@ -136,12 +141,12 @@ async fn run(mode: Option<Mode>) -> Result<(), EngineError> {
             println!("Database migrations are up to date");
             Ok(())
         }
-        Some(Mode::Healthcheck { url, timeout_ms }) => {
+        Mode::Healthcheck { url, timeout_ms } => {
             let health = probe_health(&parse_url(&url)?, Duration::from_millis(timeout_ms)).await?;
             println!("{} {} is healthy", health.service, health.version);
             Ok(())
         }
-        Some(Mode::OllamaSmoke { url, timeout_ms }) => {
+        Mode::OllamaSmoke { url, timeout_ms } => {
             let url = parse_url(&url)?;
             let client = reqwest::Client::builder()
                 .no_proxy()
@@ -155,6 +160,9 @@ async fn run(mode: Option<Mode>) -> Result<(), EngineError> {
 }
 
 async fn serve(args: ServeArgs) -> Result<(), EngineError> {
+    // No endpoint uses the gate yet, but bad rules must stop the engine from starting.
+    GateConfig::load(&args.gate_config)?;
+
     // Handlers are installed before listening so an early signal still shuts down cleanly.
     let mut terminate = signal(SignalKind::terminate()).map_err(EngineError::Serve)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(EngineError::Serve)?;

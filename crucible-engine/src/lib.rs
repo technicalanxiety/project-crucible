@@ -2,6 +2,8 @@
 
 pub mod ollama;
 
+pub mod gate;
+
 pub mod health;
 
 pub mod migrate;

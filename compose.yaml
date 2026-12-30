@@ -51,7 +51,10 @@ services:
     environment:
       DATABASE_URL: postgres://crucible_app:${CRUCIBLE_APP_PASSWORD}@postgres:5432/${POSTGRES_DB}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      CRUCIBLE_GATE_CONFIG: /etc/crucible/gate.toml
       RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ./config/gate.toml:/etc/crucible/gate.toml:ro
     depends_on:
       postgres:
         condition: service_healthy
