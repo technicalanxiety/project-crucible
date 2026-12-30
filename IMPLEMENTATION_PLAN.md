@@ -1,12 +1,16 @@
 ## Project Crucible Implementation Plan
 
-Based on my analysis of the specification and Loom v3 codebase patterns, here is a comprehensive 5-phase implementation plan for Project Crucible:
+This plan covers the five phases that follow the [Crucible specification](README.md). Each phase gets its own working plan before it is built: [Phase 0](docs/phase-0-plan.md) and [Phase 1](docs/phase-1-plan.md).
+
+Crucible is a standalone system. It is not a fork or extension of Loom, and it does not copy or depend on Loom's code, schema or migrations.
+
+> **Phases 2–5 below need replanning.** They were written as changes to an existing engine, so they describe the MCP server, ingestion, extraction, retrieval, ranking and dashboard as if they already existed. Crucible has none of these yet, and the time estimates leave them out. Replan each phase before starting it.
 
 ---
 
 ## Executive Summary
 
-Project Crucible adds three architectural layers to Loom v3:
+Project Crucible is built around three ideas:
 1. **Multi-principal isolation** via Row-Level Security and principal identity tracking
 2. **Stage 0 Confidence Gate** that evaluates trust before retrieval proceeds
 3. **Principal Trust Ledger** that empirically calibrates confidence over time through corroboration
@@ -39,136 +43,9 @@ Phase 5: Declaration Tooling + Dashboard
 
 ---
 
-## Phase 1: Schema + Stage 0 Skeleton
+## Phase 1: Schema + Stage 0 Gate
 
-**Timeline estimate:** 2-3 weeks  
-**Deliverable:** Working database schema + non-functional gate stub
-
-### Milestones
-
-#### 1.1 PostgreSQL Schema Extensions
-Create migration set that builds on Loom v3 schema:
-
-**New tables:**
-- `crucible_principal_trust` — Principal trust ledger tracking corroboration/contradiction
-- `crucible_namespaces` — First-class namespace entity with sensitivity declarations
-- `crucible_role_classes` — Role class registry (governance per predicate pack)
-
-**Schema modifications:**
-- Extend `crucible_episodes` with `principal_id` (nullable, required for `agent_observation` mode)
-- Extend `crucible_episodes` with `ingestion_mode` enum to include `agent_observation`
-- Add Row-Level Security policies on all sensitive tables to enforce namespace + principal boundaries
-
-**Database-layer isolation:**
-- RLS policies must prevent a principal from reading episodes/facts in namespaces they're not authorized for
-- Audit must be tamper-evident (pgAudit configured to log all access to sensitive tables)
-
-**Key implementation notes:**
-- Copy Loom's migrations verbatim for inherited tables (episodes, entities, facts, predicates)
-- Create 6-8 new migration files:
-  - `001_crucible_principal_trust.sql`
-  - `002_crucible_namespaces.sql`
-  - `003_crucible_role_classes.sql`
-  - `004_episodes_principal_fields.sql`
-  - `005_rls_policies.sql`
-  - `006_audit_enhancements.sql`
-- RLS policies must use `current_setting('crucible.principal_id')` context variable (set per connection)
-
-**Completion criteria:**
-- All 6-8 migrations apply cleanly in order
-- `psql` can query `crucible_principal_trust`, `crucible_namespaces`, `crucible_role_classes`
-- Test RLS by creating two principals, inserting namespace with one, verifying other cannot read
-- `pgAudit` logs access events to `pgaudit.log`
-
----
-
-#### 1.2 Stage 0 Gate: Skeleton + Hardcoded Threshold Table
-
-Create `crucible-engine/src/gate/` module with the gate evaluation logic:
-
-**Module structure:**
-```
-src/gate/
-  ├── mod.rs              (public API + error types)
-  ├── evaluator.rs        (core gate evaluation logic)
-  ├── thresholds.rs       (hardcoded threshold table)
-  └── types.rs            (CallerContext, GateOutcome, etc.)
-```
-
-**Core types (in `src/gate/types.rs`):**
-```rust
-pub struct CallerContext {
-    pub principal_type: PrincipalType,  // human / orchestrator / agent
-    pub principal_id: String,            // opaque ID
-    pub role_class: String,              // validated against pack
-    pub declared_task: String,           // task class name
-}
-
-pub struct GateInput {
-    pub caller_context: CallerContext,
-    pub requested_depth: CompilationDepth,  // episodic / semantic / procedural
-    pub namespace: String,
-}
-
-pub enum GateOutcome {
-    Pass { depth_authorized: CompilationDepth },
-    Narrow { depth_authorized: CompilationDepth },
-    Reject { reason: String },
-}
-```
-
-**Threshold table (in `src/gate/thresholds.rs`):**
-Hard-code a 3x3 matrix of (namespace_sensitivity, principal_trust_tier) → authorized_depth:
-
-```rust
-// Example (actual values will be in the spec or config)
-Sensitivity::HIGH + TrustTier::UNVERIFIED → Depth::NONE (reject)
-Sensitivity::HIGH + TrustTier::CORROBORATED → Depth::SEMANTIC
-Sensitivity::HIGH + TrustTier::ESTABLISHED → Depth::EPISODIC
-Sensitivity::MEDIUM + TrustTier::UNVERIFIED → Depth::PROCEDURAL
-// ... etc
-```
-
-**Gate evaluator (in `src/gate/evaluator.rs`):**
-```rust
-pub async fn evaluate_stage_0(
-    input: GateInput,
-    pools: &DbPools,
-) -> Result<GateOutcome, GateError> {
-    // 1. Look up principal in crucible_principal_trust, default to UNVERIFIED
-    // 2. Validate role_class against role_classes table for namespace's pack
-    // 3. Read namespace sensitivity_class and min_confidence_threshold
-    // 4. Look up in threshold matrix
-    // 5. Return GateOutcome with full audit context
-}
-```
-
-**No frontier routing yet.** The gate is purely pass/narrow/reject; no fallback to frontier models.
-
-**Completion criteria:**
-- `gate::evaluate_stage_0()` takes a `GateInput` and returns `Result<GateOutcome>`
-- Hardcoded threshold table in code (not in database)
-- Unit tests cover all 9 cells of the matrix
-- Gate evaluation runs in <1ms (critical for online pipeline latency)
-- Compiles cleanly, no unused warnings
-
----
-
-### Test Strategy for Phase 1
-
-**Unit tests:**
-- Schema: migration ordering, idempotency, RLS policy correctness
-- Gate: threshold matrix coverage, error handling, principal not found (defaults to UNVERIFIED)
-
-**Integration tests:**
-- Create test database, apply migrations, verify schema exists
-- Insert test principals + namespaces, verify RLS blocks unauthorized reads
-- Call gate with various (sensitivity, trust_tier) combos, verify outcome matches matrix
-
-**Manual validation:**
-- Deploy to local Docker Compose, seed test data via psql
-- Call gate via Rust test harness
-- Query audit log to confirm policy decisions are logged
+Crucible's schema for namespaces, roles, principals and episodes, and a working gate enforced by the database. Its steps, decisions and status are in [docs/phase-1-plan.md](docs/phase-1-plan.md).
 
 ---
 
@@ -1090,10 +967,6 @@ The spec's gate inputs include `declared_task` for classification, but agent cal
 - **Agent/orchestrator callers:** `declared_task` is populated directly in the `caller_context` JSON body field. Agents know what task they are performing; they do not need inference.
 - **Validation:** If `principal_type` is `agent` or `orchestrator` and `declared_task` is empty, reject at the gate (agents must declare intent explicitly).
 
-### Reference Files Are Read-Only Context
-
-The file paths listed in "Critical Files for Implementation Reference" point to the **Loom v3 codebase** (`/Users/jason/Projects/project-loom/`). These are reference material for understanding patterns and conventions. Project Crucible does not import, link, or share code with Loom. Patterns are re-implemented, not copied as dependencies.
-
 ---
 
 ## Summary: 5-Phase Roadmap
@@ -1108,16 +981,3 @@ Week 15-18: Phase 5  → Declaration Tooling + Dashboard [SHIP v1]
 ```
 
 **Total estimate:** 22-24 weeks (~5.5-6 months) for a team of 1 full-time engineer. The original 18-week estimate underweights Phase 3 complexity (entity resolution for corroboration detection) and Phase 5 frontend work. Consider scoping Phase 5 to CLI-only for v1 and deferring the React dashboard to reduce to ~20 weeks.
-
----
-
-## Critical Files for Implementation Reference
-
-- `/Users/jason/Projects/project-loom/loom-engine/migrations/001_episodes.sql` — Reference schema structure
-- `/Users/jason/Projects/project-loom/loom-engine/migrations/004_predicates.sql` — Pack-based governance pattern
-- `/Users/jason/Projects/project-loom/loom-engine/src/api/mcp.rs` — MCP handler pattern for integration point
-- `/Users/jason/Projects/project-loom/loom-engine/src/pipeline/online/mod.rs` — Online pipeline architecture
-- `/Users/jason/Projects/project-loom/loom-engine/src/pipeline/offline/ingest.rs` — Episode ingestion pattern
-- `/Users/jason/Projects/project-loom/loom-engine/src/types/mcp.rs` — Request/response type definitions
-- `/Users/jason/Projects/project-loom/loom-engine/src/db/pool.rs` — Database initialization and migrations
-- `/Users/jason/Projects/project-loom/loom-engine/Cargo.toml` — Dependency baseline
