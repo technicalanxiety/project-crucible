@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crucible_episodes\n             (id, namespace, source, source_event_id, content, content_hash, occurred_at,\n              principal_id, principal_type, ingestion_mode)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5991d9ab3a00a640e9b10414cd970fb27c2c24d2342e39795e4878651e5878f6"
+}

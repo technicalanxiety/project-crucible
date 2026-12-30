@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT governing_pack AS \"name!\", ARRAY(\n               SELECT predicate FROM crucible_predicates\n               WHERE pack = governing_pack AND predicate = ANY($2)\n           ) AS \"predicates!\"\n           FROM crucible_namespaces WHERE namespace = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "predicates!",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "26ee51a9062b836efa480c3288f9af4e5c1722dc1ea725004acbac69c5de47cb"
+}

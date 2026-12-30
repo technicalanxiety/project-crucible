@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT crucible_check_event($1, $2) AS \"answer!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "answer!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4b90cb93dd31db98973e011674062ef7762c36398994d3c037819489005af322"
+}

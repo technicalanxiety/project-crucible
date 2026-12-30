@@ -23,7 +23,10 @@ pub use package::{Content, Item, Package};
 pub use ranking::{RankingConfig, RankingConfigError};
 pub use receipt::{CallerReason, FactReceipt, GateOutcome, Receipt};
 
-use crate::gate::{Gate, GateRequest};
+use crate::{
+    audit::AuditError,
+    gate::{Gate, GateRequest},
+};
 use audit::Timings;
 
 /// A question, and who is asking.
@@ -47,16 +50,6 @@ pub enum ThinkError {
     /// The answer existed, but giving it out would have left no record.
     #[error("writing the audit entry failed: {0}")]
     Audit(#[from] AuditError),
-}
-
-#[derive(Debug, Error)]
-pub enum AuditError {
-    #[error(transparent)]
-    Database(#[from] sqlx::Error),
-    #[error("the entry could not be serialized: {0}")]
-    Serialize(#[from] serde_json::Error),
-    #[error("it took too long")]
-    TimedOut,
 }
 
 /// Answers requests. Cheap to clone.

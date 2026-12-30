@@ -4,21 +4,23 @@
 
 mod support;
 
+use chrono::Utc;
 use crucible_engine::{
     gate::{Depth, Gate},
+    learn::{Conversation, Event, LearnRequest, Record, Recorder},
     operator::audit::show,
     think::{CallerReason, RankingConfig, ThinkError, Thinker},
 };
 use sqlx::{Connection, Executor};
 use support::{
-    gate::{app_pool, config},
+    gate::{app_pool, config, patient_gate},
     operator, owner, record_agent,
     think::{Example, QUESTION, RANKING, think, thinker_with},
 };
 
 #[tokio::test]
 #[ignore = "needs scripts/phase0/integration-test.sh"]
-async fn there_is_a_record_for_every_answer_and_no_answer_without_one() {
+async fn nothing_happens_without_a_record_of_it() {
     let example = Example::load().await;
     let mut owner = owner().await;
     let agent = record_agent(&mut owner, "established").await;
@@ -37,6 +39,40 @@ async fn there_is_a_record_for_every_answer_and_no_answer_without_one() {
 
     let answer = think(example.ask(&agent, Depth::Episodic, QUESTION)).await;
     assert!(!answer.package.items.is_empty());
+
+    // The same goes for recording.
+    let request = LearnRequest {
+        claim: example.ask(&agent, Depth::Episodic, QUESTION).gate.claim(),
+        event: Event::new(
+            "event".to_owned(),
+            Utc::now(),
+            Record::Conversation(Conversation {
+                text: "hello".to_owned(),
+            }),
+            Vec::new(),
+            Utc::now(),
+        )
+        .expect("valid event"),
+    };
+    let recorder = Recorder::new(patient_gate(), app_pool());
+    for (locked, expected) in [(true, 0), (false, 1)] {
+        let mut lock = owner.begin().await.expect("begin");
+        if locked {
+            lock.execute("LOCK TABLE crucible_audit_log IN ACCESS EXCLUSIVE MODE")
+                .await
+                .expect("lock");
+        }
+        let result = recorder.record(request.clone()).await;
+        lock.rollback().await.expect("unlock");
+        assert_eq!(result.is_ok(), !locked, "{result:?}");
+        let recorded: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM crucible_episodes WHERE principal_id = $1")
+                .bind(&agent)
+                .fetch_one(&mut owner)
+                .await
+                .expect("count");
+        assert_eq!(recorded, expected);
+    }
 
     // A lookup that takes too long is a rejection, and is recorded as one.
     let pool = app_pool();

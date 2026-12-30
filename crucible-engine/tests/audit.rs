@@ -174,9 +174,9 @@ async fn entries_never_hold_the_query_or_memory() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn nobody_can_rewrite_the_log() {
     let insert = "INSERT INTO crucible_audit_log
-             (id, occurred_at, principal_type, principal_id, role_class, namespace,
+             (id, occurred_at, action, principal_type, principal_id, role_class, namespace,
               requested_depth, outcome, reject_reason, decision, receipt, items, timings)
-         VALUES (gen_random_uuid(), '2000-01-01', 'agent', 'p', 'r', 'n', 'semantic', 'reject',
+         VALUES (gen_random_uuid(), '2000-01-01', 'read', 'agent', 'p', 'r', 'n', 'semantic', 'reject',
                  'x', '{}', '{}', '[]', '{}')";
     let mut app = app().await;
     let mut operator = operator().await;

@@ -8,6 +8,7 @@ use crucible_engine::{
     db::{ConnectError, InvalidDatabaseUrl, MIN_CONNECTIONS, create_pool},
     gate::{Gate, GateConfig, GateConfigError},
     health::{HealthProbeError, probe_health},
+    learn::Recorder,
     migrate::{MIGRATOR, MigrationError, apply_migrations},
     ollama::{OllamaConnectivityError, check_ollama},
     telemetry::{DEFAULT_FILTER, FILTER_ENV, emit_startup_event, init_tracing},
@@ -184,7 +185,9 @@ async fn serve(args: ServeArgs) -> Result<(), EngineError> {
     let ranking = RankingConfig::load(&args.ranking_config)?;
     let pool = create_pool(&secret("DATABASE_URL")?, MIN_CONNECTIONS)?;
     let token = AccessToken::new(&secret("CRUCIBLE_API_TOKEN")?)?;
-    let thinker = Thinker::new(Gate::new(gate_config, pool.clone()), ranking, pool);
+    let gate = Gate::new(gate_config, pool.clone());
+    let recorder = Recorder::new(gate.clone(), pool.clone());
+    let thinker = Thinker::new(gate, ranking, pool);
 
     // Handlers are installed before listening so an early signal still shuts down cleanly.
     let mut terminate = signal(SignalKind::terminate()).map_err(EngineError::Serve)?;
@@ -198,16 +201,19 @@ async fn serve(args: ServeArgs) -> Result<(), EngineError> {
     let address = listener.local_addr().map_err(listen_error)?;
     tracing::info!(event = "listening", %address, "accepting requests");
 
-    axum::serve(listener, router(thinker, token, Limits::default()))
-        .with_graceful_shutdown(async move {
-            let signal = tokio::select! {
-                _ = terminate.recv() => "SIGTERM",
-                _ = interrupt.recv() => "SIGINT",
-            };
-            tracing::info!(event = "shutdown", signal, "shutting down");
-        })
-        .await
-        .map_err(EngineError::Serve)
+    axum::serve(
+        listener,
+        router(thinker, recorder, token, Limits::default()),
+    )
+    .with_graceful_shutdown(async move {
+        let signal = tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            _ = interrupt.recv() => "SIGINT",
+        };
+        tracing::info!(event = "shutdown", signal, "shutting down");
+    })
+    .await
+    .map_err(EngineError::Serve)
 }
 
 /// Reads a secret from the environment. There is no option for it, because

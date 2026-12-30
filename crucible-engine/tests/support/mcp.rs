@@ -7,6 +7,7 @@ use crucible_engine::{
     api::{AccessToken, Limits, router},
     db::create_pool,
     gate::Gate,
+    learn::Recorder,
     think::{RankingConfig, Thinker},
 };
 use reqwest::{Client, RequestBuilder, StatusCode};
@@ -31,7 +32,8 @@ impl Engine {
     pub async fn serve(gate: Gate, pool: PgPool, limits: Limits) -> Self {
         let ranking = RankingConfig::parse(RANKING).expect("valid configuration");
         let token = AccessToken::new(TOKEN).expect("valid token");
-        let app = router(Thinker::new(gate, ranking, pool), token, limits);
+        let recorder = Recorder::new(gate.clone(), pool.clone());
+        let app = router(Thinker::new(gate, ranking, pool), recorder, token, limits);
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let address = listener.local_addr().expect("address");
         tokio::spawn(async move { axum::serve(listener, app).await });
@@ -80,6 +82,11 @@ impl Engine {
 
     pub fn think(&self, principal: &str, arguments: &Value) -> RequestBuilder {
         let params = json!({"name": "crucible_think", "arguments": arguments});
+        self.request(principal, "tools/call", params)
+    }
+
+    pub fn learn(&self, principal: &str, arguments: &Value) -> RequestBuilder {
+        let params = json!({"name": "crucible_learn", "arguments": arguments});
         self.request(principal, "tools/call", params)
     }
 }

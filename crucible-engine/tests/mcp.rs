@@ -31,14 +31,14 @@ fn arguments() -> Value {
 }
 
 #[tokio::test]
-async fn the_tool_is_listed_with_its_arguments() {
+async fn the_tools_are_listed_with_their_arguments() {
     let engine = Engine::without_database(Limits::default()).await;
     let discovered = result(engine.request("agent", "server/discover", json!({}))).await;
     assert!(discovered["capabilities"]["tools"].is_object());
 
     let listed = result(engine.request("agent", "tools/list", json!({}))).await;
     let tools = listed["tools"].as_array().expect("tools");
-    assert_eq!(tools.len(), 1);
+    assert_eq!(tools.len(), 2);
     assert_eq!(tools[0]["name"], "crucible_think");
     let schema = &tools[0]["inputSchema"];
     assert_eq!(
@@ -48,6 +48,19 @@ async fn the_tool_is_listed_with_its_arguments() {
     assert_eq!(
         schema["properties"]["requested_depth"]["enum"],
         json!(["procedural", "semantic", "episodic"])
+    );
+    assert_eq!(tools[1]["name"], "crucible_learn");
+    assert_eq!(tools[1]["annotations"]["readOnlyHint"], false);
+    assert_eq!(
+        tools[1]["inputSchema"]["required"],
+        json!([
+            "namespace",
+            "role_class",
+            "kind",
+            "event_id",
+            "occurred_at",
+            "record"
+        ])
     );
 }
 
@@ -298,6 +311,61 @@ async fn bad_arguments_are_explained() {
         let mut arguments = arguments();
         arguments[field] = value;
         let answer = result(engine.think("agent", &arguments)).await;
+        assert_eq!(answer["isError"], true, "{field}");
+        let text = answer["content"][0]["text"].as_str().expect("text");
+        assert!(text.contains(message), "expected {message:?} in {text:?}");
+    }
+}
+
+#[tokio::test]
+async fn bad_records_are_explained() {
+    let engine = Engine::without_database(Limits::default()).await;
+    let fact = json!({"subject": "a", "subject_type": "t", "predicate": "p", "value": "v"});
+    for (field, value, message) in [
+        ("namespace", json!(" n"), "namespace starts or ends"),
+        ("kind", json!("summary"), "unknown variant `summary`"),
+        ("event_id", json!(""), "event_id is empty"),
+        ("occurred_at", json!("2026-12-01"), "occurred_at needs"),
+        (
+            "occurred_at",
+            json!("2026-12-01T10:00:00"),
+            "occurred_at needs",
+        ),
+        (
+            "occurred_at",
+            json!("2999-01-01T00:00:00Z"),
+            "in the future",
+        ),
+        (
+            "record",
+            json!({"text": "hello"}),
+            "record: unknown field `text`",
+        ),
+        (
+            "record",
+            json!({"tool": "t", "outcome": "failed"}),
+            "missing field `output`",
+        ),
+        (
+            "record",
+            json!({"tool": "t", "output": 1, "outcome": "maybe"}),
+            "unknown variant `maybe`",
+        ),
+        ("facts", json!([fact, fact]), "facts[1] repeats"),
+        ("facts", json!([{"subject": "a"}]), "missing field"),
+        (
+            "principal_id",
+            json!("someone-else"),
+            "unknown field `principal_id`",
+        ),
+    ] {
+        let mut arguments = json!({
+            "namespace": "n", "role_class": "reader", "kind": "agent_observation",
+            "event_id": "1", "occurred_at": "2026-12-01T10:00:00Z",
+            "record": {"tool": "t", "output": null, "outcome": "succeeded"},
+        });
+        arguments[field] = value;
+        let answer = result(engine.learn("agent", &arguments)).await;
         assert_eq!(answer["isError"], true, "{field}");
         let text = answer["content"][0]["text"].as_str().expect("text");
         assert!(text.contains(message), "expected {message:?} in {text:?}");

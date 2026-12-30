@@ -1,7 +1,9 @@
 //! The engine's HTTP interface: `/health` for probes and `/mcp` for callers.
 
 mod access;
+mod learn;
 mod think;
+mod tools;
 
 use std::{sync::Arc, time::Duration};
 
@@ -18,20 +20,20 @@ use rmcp::transport::streamable_http_server::{
 
 pub use access::{AccessToken, InvalidToken, Limits};
 
-use crate::{health::health_router, think::Thinker};
+use crate::{health::health_router, learn::Recorder, think::Thinker};
 use access::{Guard, Refusal};
-use think::Tools;
+use tools::Tools;
 
 /// Longest time to read a request and answer it. The database limits within an
 /// answer add up to less.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Largest accepted request. A question and a task description are far smaller.
+/// Largest accepted request.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
 /// Builds the router for everything the engine serves.
-pub fn router(thinker: Thinker, token: AccessToken, limits: Limits) -> Router {
-    let tools = Tools::new(thinker);
+pub fn router(thinker: Thinker, recorder: Recorder, token: AccessToken, limits: Limits) -> Router {
+    let tools = Tools::new(thinker, recorder);
     let config = StreamableHttpServerConfig::default()
         // No revision of the protocol gets a session, so every request passes
         // the guard with its own token and principal.

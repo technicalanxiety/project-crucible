@@ -18,8 +18,8 @@ This is the working plan for Phase 3 and the only place its status is tracked. T
 |---|---|---|
 | 1 | Specification matches these decisions | Done |
 | 2 | Permission to record, enforced by the database | Done |
-| 3 | `crucible_learn` | Next |
-| 4 | Calibration: accepting facts | Not started |
+| 3 | `crucible_learn` | Done |
+| 4 | Calibration: accepting facts | Next |
 | 5 | Earned trust | Not started |
 | 6 | Disputes | Not started |
 | 7 | Proof and measurements | Not started |

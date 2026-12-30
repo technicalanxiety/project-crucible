@@ -21,10 +21,12 @@ pub struct Filter {
 pub struct Entry {
     pub id: Uuid,
     pub occurred_at: DateTime<Utc>,
+    pub action: String,
     pub principal_type: String,
     pub principal_id: String,
     pub namespace: String,
-    pub requested_depth: String,
+    /// Only for reads.
+    pub requested_depth: Option<String>,
     pub outcome: String,
     pub authorized_depth: Option<String>,
     pub reject_reason: Option<String>,
@@ -40,7 +42,7 @@ pub async fn list(
 ) -> Result<Vec<Entry>, OperatorError> {
     Ok(sqlx::query_as!(
         Entry,
-        r#"SELECT id, occurred_at, principal_type, principal_id, namespace, requested_depth,
+        r#"SELECT id, occurred_at, action, principal_type, principal_id, namespace, requested_depth,
                   outcome, authorized_depth, reject_reason,
                   decision #>> '{evaluation,trust_tier}' AS trust_tier,
                   decision #>> '{evaluation,trust_basis}' AS trust_basis,

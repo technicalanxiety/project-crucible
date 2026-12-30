@@ -2,6 +2,8 @@
 
 pub mod api;
 
+pub mod audit;
+
 pub mod ollama;
 
 pub mod db;
@@ -11,6 +13,8 @@ pub mod gate;
 pub mod operator;
 
 pub mod health;
+
+pub mod learn;
 
 pub mod migrate;
 

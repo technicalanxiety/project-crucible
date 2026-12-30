@@ -59,7 +59,7 @@ enum Command {
     /// Grant a principal its first trust, or revoke it
     #[command(subcommand)]
     Trust(Trust),
-    /// Read the record of every answer
+    /// Read the record of every request
     #[command(subcommand)]
     Audit(Audit),
 }
@@ -324,6 +324,10 @@ fn print_entry(entry: &Entry) {
         (None, Some(reason)) => format!("{}: {reason}", entry.outcome),
         (None, None) => entry.outcome.clone(),
     };
+    let wanted = match &entry.requested_depth {
+        Some(depth) => format!("for {depth} in"),
+        None => format!("to {} in", entry.action),
+    };
     let trust = match (&entry.trust_tier, &entry.trust_basis) {
         (Some(tier), Some(basis)) if basis != "none" => format!("{tier}, {basis}"),
         (Some(tier), _) => tier.clone(),
@@ -331,12 +335,11 @@ fn print_entry(entry: &Entry) {
     };
     // Callers choose these names, so they are quoted and escaped.
     println!(
-        "{}  {}\n  {} {:?} ({trust}) asked for {} in {:?}: {result}, items: {}",
+        "{}  {}\n  {} {:?} ({trust}) asked {wanted} {:?}: {result}, items: {}",
         entry.occurred_at.format("%Y-%m-%d %H:%M:%S"),
         entry.id,
         entry.principal_type,
         entry.principal_id,
-        entry.requested_depth,
         entry.namespace,
         entry.item_count,
     );
