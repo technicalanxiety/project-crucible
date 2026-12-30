@@ -17,6 +17,7 @@ use crucible_engine::{
         OperatorError,
         audit::{self, Entry, Filter},
         declare,
+        disputes::{self, Dispute, Verdict},
         grants::{self, MAX_DAYS, NewGrant, RecordedGrant},
         read_file, seed,
         trust::{self, TrustRecord},
@@ -61,9 +62,40 @@ enum Command {
     /// Grant a principal its first trust, or revoke it
     #[command(subcommand)]
     Trust(Trust),
+    /// Settle which of several values for one thing is right
+    #[command(subcommand)]
+    Dispute(DisputeCommand),
     /// Read the record of every request
     #[command(subcommand)]
     Audit(Audit),
+}
+
+#[derive(Debug, Subcommand)]
+enum DisputeCommand {
+    /// List open disputes with the values that rule each other out
+    List {
+        /// Only this namespace
+        #[arg(long)]
+        namespace: Option<String>,
+    },
+    /// Say which value is right. The others stay on record but are no longer
+    /// current
+    Settle {
+        /// The ID of the fact that is right, from the list
+        fact_id: Uuid,
+        /// wrong: the others were never true, which costs those who stated them
+        /// trust. outdated: they were true and have changed, which costs nobody
+        #[arg(long, value_parser = verdict)]
+        others: Verdict,
+        /// How you know
+        #[arg(long)]
+        reason: String,
+        #[command(flatten)]
+        operator: Operator,
+        /// Do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -154,6 +186,10 @@ fn principal_type(text: &str) -> Result<PrincipalType, String> {
     PrincipalType::parse(text).ok_or_else(|| "use human, orchestrator or agent".to_owned())
 }
 
+fn verdict(text: &str) -> Result<Verdict, String> {
+    Verdict::parse(text).ok_or_else(|| "use wrong or outdated".to_owned())
+}
+
 #[derive(Debug, Args)]
 struct Operator {
     /// Your name, recorded with the change
@@ -240,6 +276,7 @@ async fn run(command: Command) -> Result<(), CliError> {
             report(&added, "Everything in the file is already loaded");
         }
         Command::Trust(command) => manage_trust(command).await?,
+        Command::Dispute(command) => manage_disputes(command).await?,
         Command::Audit(command) => read_audit(command).await?,
     }
     Ok(())
@@ -350,6 +387,52 @@ async fn manage_trust(command: Trust) -> Result<(), CliError> {
             for grant in &grants {
                 print_grant(grant);
             }
+        }
+    }
+    Ok(())
+}
+
+async fn manage_disputes(command: DisputeCommand) -> Result<(), CliError> {
+    match command {
+        DisputeCommand::List { namespace } => {
+            let disputes = disputes::list(&mut open().await?, namespace.as_deref()).await?;
+            if disputes.is_empty() {
+                println!("No open disputes");
+            }
+            for dispute in &disputes {
+                print_dispute(dispute);
+            }
+        }
+        DisputeCommand::Settle {
+            fact_id,
+            others,
+            reason,
+            operator,
+            yes,
+        } => {
+            let mut connection = open().await?;
+            let dispute = disputes::find(&mut connection, fact_id).await?;
+            print_dispute(&dispute);
+            println!(
+                "Fact {fact_id} becomes the only current one. {} This cannot be undone.",
+                match others {
+                    Verdict::Wrong => "Everyone who stated another one may lose trust.",
+                    Verdict::Outdated => "Nobody loses trust.",
+                }
+            );
+            if !yes && !confirm("Settle the dispute? Type yes to continue: ") {
+                return Err(CliError::Cancelled);
+            }
+            disputes::settle(
+                &mut connection,
+                &dispute,
+                fact_id,
+                others,
+                &reason,
+                &operator.name,
+            )
+            .await?;
+            println!("Settled. Trust changes at the next calibration");
         }
     }
     Ok(())
@@ -479,6 +562,32 @@ fn print_trust(principal_id: &str, record: &TrustRecord, config: &TrustConfig) {
             distrust.by,
             distrust.at.format(day),
             distrust.reason
+        );
+    }
+}
+
+fn print_dispute(dispute: &Dispute) {
+    println!(
+        "{:?} in {:?} has {} values for {}:",
+        dispute.subject,
+        dispute.namespace,
+        dispute.values.len(),
+        dispute.predicate
+    );
+    for value in &dispute.values {
+        println!(
+            "  {}  {:?}\n    since {}, {} independent sources: {}",
+            value.fact,
+            value.statement,
+            value.since.format("%Y-%m-%d"),
+            value.independent_sources,
+            // Callers choose these names, so they are quoted and escaped.
+            value
+                .sources
+                .iter()
+                .map(|source| format!("{source:?}"))
+                .collect::<Vec<_>>()
+                .join(", "),
         );
     }
 }

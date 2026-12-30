@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use chrono::{TimeDelta, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use crucible_engine::{
     calibrate::{Changes, TrustConfig, calibrate},
     gate::{Depth, Sensitivity, TrustTier},
@@ -65,13 +65,22 @@ pub fn owned_by(subject: &str, owner: &str) -> StatedFact {
     }
 }
 
+/// States facts about something that happened an hour ago.
 pub async fn state(example: &Example, principal: &str, facts: Vec<StatedFact>) {
-    let now = Utc::now();
+    observe(example, principal, facts, Utc::now() - TimeDelta::hours(1)).await;
+}
+
+pub async fn observe(
+    example: &Example,
+    principal: &str,
+    facts: Vec<StatedFact>,
+    occurred_at: DateTime<Utc>,
+) {
     let request = LearnRequest {
         claim: example.ask(principal, Depth::Procedural, "").gate.claim(),
         event: Event::new(
             unique("event"),
-            now - TimeDelta::hours(1),
+            occurred_at,
             Record::Observation(Observation {
                 tool: "registry".to_owned(),
                 input: None,
@@ -79,7 +88,7 @@ pub async fn state(example: &Example, principal: &str, facts: Vec<StatedFact>) {
                 outcome: Outcome::Succeeded,
             }),
             facts,
-            now,
+            Utc::now(),
         )
         .expect("valid event"),
     };

@@ -21,8 +21,8 @@ This is the working plan for Phase 3 and the only place its status is tracked. T
 | 3 | `crucible_learn` | Done |
 | 4 | Calibration: accepting facts | Done |
 | 5 | Earned trust | Done |
-| 6 | Disputes | Next |
-| 7 | Proof and measurements | Not started |
+| 6 | Disputes | Done |
+| 7 | Proof and measurements | Next |
 
 Steps run as before: in order, each ending with its checks passing, this table updated and one commit to `main`.
 

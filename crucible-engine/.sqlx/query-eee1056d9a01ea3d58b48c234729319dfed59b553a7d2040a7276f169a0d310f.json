@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH disputed AS (\n               SELECT f.namespace, f.subject_id, f.predicate\n               FROM crucible_facts f JOIN crucible_predicates p USING (pack, predicate)\n               WHERE f.superseded_by IS NULL AND f.supporting_episode_count > 0\n                   AND p.single_valued AND ($1::text IS NULL OR f.namespace = $1)\n               GROUP BY 1, 2, 3\n               HAVING count(*) > 1 AND ($2::uuid IS NULL OR bool_or(f.id = $2))\n           )\n           SELECT f.namespace, s.name AS subject, f.predicate, f.id, f.statement, f.valid_from,\n                  f.supporting_episode_count, f.independent_source_count,\n                  ARRAY(\n                      SELECT DISTINCT coalesce(e.principal_id, e.source)\n                      FROM crucible_fact_sources l JOIN crucible_episodes e ON e.id = l.episode_id\n                      WHERE l.fact_id = f.id ORDER BY 1 LIMIT $3\n                  ) AS \"sources!\"\n           FROM disputed d\n           JOIN crucible_facts f USING (namespace, subject_id, predicate)\n           JOIN crucible_entities s ON s.id = f.subject_id\n           WHERE f.superseded_by IS NULL AND f.supporting_episode_count > 0\n           ORDER BY f.namespace, s.name, f.predicate, f.independent_source_count DESC,\n                    f.supporting_episode_count DESC, f.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "namespace",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "subject",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "predicate",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "statement",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "valid_from",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "supporting_episode_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "independent_source_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "sources!",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "eee1056d9a01ea3d58b48c234729319dfed59b553a7d2040a7276f169a0d310f"
+}
