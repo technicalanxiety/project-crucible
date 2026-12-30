@@ -81,22 +81,22 @@ pub struct FactCorroborationInfo {
 }
 ```
 
-This receipt is the only artifact returned alongside the compiled context package on `loom_think`.
+This receipt is the only artifact returned alongside the compiled context package on `crucible_think`.
 
 **Completion criteria:**
 - `ConfidenceReceipt` serializes to JSON per the spec example
 - Unit tests verify all fields are present and properly typed
-- Integrates with existing `ThinkResponse` type from Loom
+- Is part of the `crucible_think` response
 
 ---
 
 #### 2.2 Stage 0 Gate Integration into Online Pipeline
 
-Modify `src/api/mcp.rs::handle_loom_think()` to call Stage 0 gate before retrieval:
+Modify `src/api/mcp.rs::handle_crucible_think()` to call Stage 0 gate before retrieval:
 
 **New flow:**
 ```
-handle_loom_think
+handle_crucible_think
   ↓
 Extract caller_context from request headers or body
   ↓
@@ -117,7 +117,7 @@ Return context package + confidence receipt + compilation_id
 - Extract `CallerContext` from request. Options:
   - JSON body field (if sent by agent or orchestrator)
   - Header (if sent by gateway/IAM layer)
-  - Default to anonymous human principal if absent (for backward compatibility with Loom)
+  - Reject the request if absent
 - Call gate synchronously (must complete in <1ms)
 - If gate rejects, return empty context package with Reject receipt (not an HTTP error)
 - Log full gate decision to audit log: inputs, outcome, threshold comparison
@@ -129,7 +129,7 @@ The ranking stage already has access to `source_episodes`. Extend this to count:
 - Store this in a new `crucible_fact_corroboration` table or as a view
 
 **Completion criteria:**
-- `handle_loom_think` calls gate before retrieval
+- `handle_crucible_think` calls gate before retrieval
 - Gate rejection returns 200 OK with Reject receipt (not HTTP error)
 - Confidence receipt includes per-fact corroboration counts
 - Audit log captures full gate decision
@@ -145,7 +145,7 @@ Add corroboration metadata to the ranking stage:
 **New database table:**
 ```sql
 CREATE TABLE crucible_fact_corroboration (
-  fact_id UUID PRIMARY KEY REFERENCES loom_facts(id),
+  fact_id UUID PRIMARY KEY REFERENCES crucible_facts(id),
   corroboration_count INT DEFAULT 0,
   independent_source_count INT DEFAULT 0,
   most_recent_corroboration_at TIMESTAMPTZ,
@@ -188,7 +188,7 @@ ALTER TABLE crucible_audit_log ADD COLUMN (
 );
 ```
 
-Every `loom_think` call logs:
+Every `crucible_think` call logs:
 - Stage 0 inputs (principal_type, principal_id, role_class, declared_task, requested_depth)
 - Stage 0 outcome (pass/narrow/reject, specific threshold comparison)
 - Full confidence receipt as JSONB
@@ -209,7 +209,7 @@ Every `loom_think` call logs:
 - Per-fact corroboration scoring impact
 
 **Integration tests:**
-- End-to-end `loom_think` with gate enabled
+- End-to-end `crucible_think` with gate enabled
 - Gate rejects low-trust principal for high-sensitivity namespace
 - Confidence receipt properly populated with per-fact corroboration data
 - Audit log captures full decision trail
@@ -219,7 +219,7 @@ Every `loom_think` call logs:
 - Create two namespaces: one high-sensitivity, one low
 - Create two principals: one unverified, one corroborated
 - Seed data: high-confidence facts via human seed, low-confidence via agent observation
-- Run loom_think queries with various (namespace, principal) combos
+- Run crucible_think queries with various (namespace, principal) combos
 - **Verify in dashboard that gate demonstrably narrows or rejects** (not just passing everything through)
 - Gate must actually change behavior based on configuration, or Phase 3 does not start
 
@@ -245,7 +245,7 @@ pub enum IngestionMode {
 }
 ```
 
-Modify `src/api/mcp.rs::handle_loom_learn()` to accept agent-formatted payloads:
+Modify `src/api/mcp.rs::handle_crucible_learn()` to accept agent-formatted payloads:
 
 **Agent observation payload (new request variant):**
 ```json
@@ -269,7 +269,7 @@ Modify `src/api/mcp.rs::handle_loom_learn()` to accept agent-formatted payloads:
 - Payload shape validated against agent-specific schema if available
 
 **Completion criteria:**
-- `loom_learn` accepts agent_observation mode
+- `crucible_learn` accepts agent_observation mode
 - Principal_id is required and validated
 - Ingestion mode is enforced in database constraint
 - Integration test: POST agent observation, verify episode enters table with `ingestion_mode='agent_observation'` and `principal_id` set
@@ -391,7 +391,7 @@ pub struct TrustRecalcResult {
 
 Modify `src/llm/client.rs` and extraction/classification logic:
 
-**Current state (from Loom):**
+**Starting point (not built yet):**
 - All classification and extraction runs via Ollama (local)
 - Only frontier fallback is hardcoded for specific models
 
@@ -570,7 +570,7 @@ crucible-cli role-class declare \
 
 #### 5.2 Dashboard Views (Minimal Web UI)
 
-Create `crucible-dashboard` (React + Vite, reusing Loom patterns):
+Create `crucible-dashboard` (React + Vite):
 
 **Views to implement:**
 
@@ -605,7 +605,7 @@ Create `crucible-dashboard` (React + Vite, reusing Loom patterns):
    - Declaration artifacts (namespace & role class history)
 
 **Technical approach:**
-- Reuse Loom's dashboard stack (React, Vite, TypeScript)
+- React, Vite, TypeScript
 - API endpoints feed data from `crucible_audit_log` and related tables
 - No real-time SSE yet (Phase 1 can do this; not critical for v1)
 - Static file serving via caddy
@@ -621,7 +621,7 @@ Create `crucible-dashboard` (React + Vite, reusing Loom patterns):
 
 #### 5.3 Dashboard API Endpoints
 
-Create REST endpoints in `src/api/dashboard.rs` (extending Loom pattern):
+Create REST endpoints in `src/api/dashboard.rs` :
 
 ```rust
 GET /dashboard/gate-decisions?principal_id=&namespace=&outcome=&limit=100
@@ -637,7 +637,7 @@ GET /dashboard/inference-policies
 - Queries audit log or related tables
 - Returns JSON
 - Includes pagination/sorting
-- Requires bearer token (same as loom_think)
+- Requires bearer token (same as crucible_think)
 
 **Completion criteria:**
 - All endpoints return 200 OK with expected schema
@@ -660,7 +660,7 @@ GET /dashboard/inference-policies
 **Manual acceptance criteria:**
 - Deploy full Phases 1-5 to Docker Compose
 - CLI declare namespace, verify in dashboard
-- Run loom_think queries, gate decisions appear in timeline
+- Run crucible_think queries, gate decisions appear in timeline
 - Create agent principal, submit observations, trust tier increments, appears in dashboard
 - Confidence Receipt Inspector shows per-fact corroboration
 - Navigate through all dashboard views, all data renders correctly
@@ -671,7 +671,7 @@ GET /dashboard/inference-policies
 
 ```
 crucible-engine/
-├── Cargo.toml                    (add casbin, governor crates)
+├── Cargo.toml                    
 ├── migrations/
 │   ├── 001_crucible_principal_trust.sql
 │   ├── 002_crucible_namespaces.sql
@@ -685,7 +685,7 @@ crucible-engine/
 │   ├── gate/                    (NEW — Phase 1-2)
 │   │   ├── mod.rs
 │   │   ├── evaluator.rs         (stage 0 gate logic)
-│   │   ├── thresholds.rs        (hardcoded matrix)
+│   │   ├── thresholds.rs        (rules from config/gate.toml)
 │   │   └── types.rs             (CallerContext, GateOutcome)
 │   ├── inference/               (NEW — Phase 4)
 │   │   ├── mod.rs
@@ -699,7 +699,7 @@ crucible-engine/
 │   │       ├── mod.rs           (add gate call)
 │   │       └── corroboration.rs (NEW — Phase 2, per-fact tracking)
 │   ├── api/
-│   │   ├── mcp.rs               (integrate gate into loom_think)
+│   │   ├── mcp.rs               (integrate gate into crucible_think)
 │   │   ├── dashboard.rs         (extend with Phase 5 endpoints)
 │   │   └── rest.rs              (no changes)
 │   ├── types/
@@ -720,19 +720,12 @@ crucible-engine/
 
 **New Cargo dependencies (Phase 4):**
 ```toml
-casbin = "2.0"              # Policy evaluation engine (or equivalent)
 governor = "0.10"           # Rate limiting for per-principal request shaping
 ```
 
 ---
 
 ## Architectural Decision Points Requiring Early Validation
-
-### 1. **Policy Engine Selection (Phase 1, Week 1)**
-- **Decision:** Use `casbin` crate for gate policy evaluation vs. hand-coded threshold matrix
-- **Trade-off:** Casbin is more flexible (load policies from file), hand-coded is simpler to verify and audit
-- **Recommendation:** Start with hand-coded matrix (Phase 1), migrate to casbin later if needed
-- **Validation:** Implement gate with hardcoded matrix, measure evaluation latency, confirm <1ms
 
 ### 2. **RLS Performance Overhead (Phase 1, Week 2)**
 - **Decision:** Test row-level security performance on PostgreSQL before full rollout
@@ -754,8 +747,8 @@ governor = "0.10"           # Rate limiting for per-principal request shaping
 
 ### 5. **Audit Log Volume (All phases)**
 - **Decision:** How much detail to log for every gate decision, every corroboration check, every escalation
-- **Risk:** Audit table can grow to 100M+ rows (1 row per loom_think call)
-- **Validation:** Measure table size after 1 week of moderate load (100 loom_think/min)
+- **Risk:** Audit table can grow to 100M+ rows (1 row per crucible_think call)
+- **Validation:** Measure table size after 1 week of moderate load (100 crucible_think/min)
 - **Exit criteria:** Implement table partitioning if >10GB, or add retention policy
 
 ---
@@ -766,11 +759,11 @@ governor = "0.10"           # Rate limiting for per-principal request shaping
 - **Unit:** Schema idempotency, gate matrix coverage
 - **Integration:** RLS blocks unauthorized reads, gate latency <1ms
 - **Manual:** Local Docker Compose deployment, seed data, verify gate outputs
-- **Acceptance:** Gate evaluates correctly against hardcoded matrix
+- **Acceptance:** Gate evaluates correctly against the configured rules
 
 ### Phase 2: Confidence Receipt + Online Pipeline
 - **Unit:** Receipt JSON structure, gate → pipeline routing
-- **Integration:** End-to-end loom_think with gate enabled
+- **Integration:** End-to-end crucible_think with gate enabled
 - **Manual:** Dashboard shows gate decisions, confidence receipt visible
 - **GATING CRITERION:** Gate demonstrably narrows or rejects requests (not pass-through)
 
@@ -815,7 +808,6 @@ governor = "0.10"           # Rate limiting for per-principal request shaping
 
 | Component | Strategy |
 |-----------|----------|
-| **Stage 0 Gate** | Spike/prototype first (1-2 days) with hardcoded matrix, validate latency <1ms, then productionize with proper error handling |
 | **RLS Policies** | Prototype on test database before applying to production schema; measure performance overhead |
 | **Corroboration Detection** | Prototype with simple string matching first (same subject/predicate/object), then add entity resolution |
 | **Trust Tier Recalculation** | Prototype with manual trigger (CLI command), then add scheduler |
@@ -876,7 +868,7 @@ The happy-path phases above do not address what happens when components fail mid
 ### Agent Observation Passes Ingestion but Fails Extraction
 
 - If extraction fails (LLM unavailable, malformed content, entity resolution error), the episode remains in the database with `processed = false`.
-- The offline pipeline retries unprocessed episodes on its next sweep (existing Loom pattern).
+- The offline pipeline retries unprocessed episodes on its next sweep.
 - After 3 failed extraction attempts, mark the episode as `extraction_failed` and log for manual review.
 - A failed extraction does **not** affect the issuing principal's trust tier — trust is only calibrated on successfully extracted and corroborated/contradicted facts.
 
@@ -888,47 +880,6 @@ The happy-path phases above do not address what happens when components fail mid
 ---
 
 ## Additional Implementation Guidance
-
-### Threshold Matrix as Configuration File
-
-The hardcoded threshold matrix (Phase 1.2) should be a TOML configuration file from day one rather than a Rust source file:
-
-```toml
-# config/gate_thresholds.toml
-
-[high.unverified]
-outcome = "reject"
-
-[high.corroborated]
-depth = "semantic"
-
-[high.established]
-depth = "episodic"
-
-[medium.unverified]
-depth = "procedural"
-
-[medium.corroborated]
-depth = "semantic"
-
-[medium.established]
-depth = "episodic"
-
-[low.unverified]
-depth = "procedural"
-
-[low.corroborated]
-depth = "episodic"
-
-[low.established]
-depth = "episodic"
-```
-
-This is still "hardcoded" in the sense that it is not database-driven or dynamically reloaded, but it is editable without recompilation. Load at startup, fail hard if missing or malformed.
-
-### Casbin Dependency: Defer
-
-Remove `casbin` from the initial Cargo dependency list. The gate is a 3x3 matrix lookup — a match statement, not a policy engine. Casbin adds RBAC/ABAC abstraction that is not justified by current complexity. If policy complexity materializes after Phase 5, evaluate casbin (or opa/cedar) at that point. For now, the TOML config + match statement is simpler to audit and verify.
 
 ### Rate Limiting Placement (governor)
 
@@ -963,7 +914,7 @@ The `crucible_fact_corroboration` table (Phase 2.3) risks write amplification at
 
 The spec's gate inputs include `declared_task` for classification, but agent callers populate this differently than human callers:
 
-- **Human callers:** `declared_task` is inferred from conversational text by the classification pipeline (existing Loom behavior).
+- **Human callers:** `declared_task` is inferred from conversational text by the classification pipeline.
 - **Agent/orchestrator callers:** `declared_task` is populated directly in the `caller_context` JSON body field. Agents know what task they are performing; they do not need inference.
 - **Validation:** If `principal_type` is `agent` or `orchestrator` and `declared_task` is empty, reject at the gate (agents must declare intent explicitly).
 
