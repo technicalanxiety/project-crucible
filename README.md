@@ -22,7 +22,7 @@ Stated up front because the boundary is load-bearing and gets eroded by drift if
 
 Project Crucible is not a routing or action-authorization system. It does not decide whether a unit of agent work ships without human review. That decision belongs to Confidence Routing Gates (CRG), a separate system governed by Confidence Engineering. Project Crucible's only output to that decision is a signal: a structured confidence receipt describing what was compiled and how much it can be trusted. **Project Crucible produces signals. It never produces routing decisions.** If a future integration need ever pressures this boundary, the answer is a cleaner interface contract between Project Crucible and CRG, not a routing function grown inside Project Crucible.
 
-Project Crucible is not an identity or access management system. It does not authenticate principals, issue credentials, or maintain a registry of who is allowed to claim a given identity. It accepts identity claims at face value and builds empirical trust in those claims over time through provenance, exactly as it does for every other kind of evidence in the system.
+Project Crucible is not an identity or access management system. It does not authenticate principals, issue credentials, or maintain a registry of who is allowed to claim a given identity. It accepts identity claims at face value and builds empirical trust in those claims over time through provenance, exactly as it does for every other kind of evidence in the system. A shared access token controls who can reach Crucible at all. It says nothing about which principal is calling.
 
 Project Crucible is not a classifier of sensitivity or risk. It does not infer how sensitive a namespace is by reading its contents. Sensitivity is declared by whoever defines the namespace's governing skill or solutioning artifact, and Project Crucible only consumes that declaration.
 
@@ -40,12 +40,12 @@ Each choice below is made for Crucible's own requirements: many concurrent princ
 | **Dashboard UI** | TypeScript + React (Vite) | Operational visibility for Decision Authority and solutioning teams, not for agents. Agents never consume the dashboard; it exists for the humans governing the system. |
 | **Database** | PostgreSQL 16 + pgvector + pgAudit | Single system of record. Row-level security (RLS) enforces namespace boundaries in the database, so isolation does not depend on every query being written correctly. |
 | **LLM Inference** | Ollama (local), frontier fallback under explicit policy | Local inference is default for cost, latency, and data locality. Frontier fallback is a routed escalation, never a default path, and operates only on the compiled context package, never on raw episodic content. See Section on Inference Routing. |
-| **Bootstrap / Declaration Tooling** | Rust (crucible-cli) | Run-once setup and declaration-artifact tooling. Single language across the project simplifies build and deployment. |
+| **Operator Tooling** | Rust (crucible-cli) | Declarations, trust grants, seeding and the audit log. Single language across the project simplifies build and deployment. |
 | **Build Tooling** | Claude Code | Implementation. Not load-bearing to this spec. |
 
 ### Key Rust Crates
 
-Core set: `axum`, `tokio`, `sqlx`, `pgvector`, `serde`/`serde_json`, `reqwest`, `sha2`, `uuid`, `chrono`, `tracing`, `tower`, `toml`. In addition:
+Core set: `axum`, `rmcp`, `tokio`, `sqlx`, `pgvector`, `serde`/`serde_json`, `reqwest`, `sha2`, `uuid`, `chrono`, `tracing`, `tower`, `toml`. In addition:
 
 | Crate | Purpose |
 |-------|---------|
@@ -61,7 +61,7 @@ Docker Compose (or equivalent orchestration, see note below)
 │   ├── MCP endpoint (:8080/mcp)
 │   ├── REST endpoint (:8080/api)
 │   ├── Dashboard API (:8080/dashboard)
-│   ├── Stage 0 Gate (in-process, evaluated before classification)
+│   ├── Stage 0 Gate (in-process, evaluated before any memory is read)
 │   ├── Background worker (tokio spawned tasks)
 │   └── Scheduled tasks (decay sweep, dormancy check, snapshot)
 │
@@ -96,9 +96,9 @@ Docker Compose (or equivalent orchestration, see note below)
 | Four ingestion modes: user-authored seed, vendor import, live capture, agent observation | LLM reconstruction as an ingestion path (prohibited without exception) |
 | Confidence receipt as a structured output on every `crucible_think` call | A single-float confidence score (explicitly rejected, see Confidence Receipt section) |
 | Role-class registry, pack-governed, sibling to predicate registry | Derived/inferred namespace sensitivity (explicitly rejected, sensitivity is always declared) |
-| Principal trust ledger with empirical, evidence-based calibration per `principal_id` | A registry of verified agent identities (this is IAM's job, not Project Crucible's) |
+| Principal trust ledger with empirical, evidence-based calibration per `principal_id`, and limited, recorded operator grants to start from | A registry of verified agent identities (this is IAM's job, not Project Crucible's) |
 | Frontier inference routing with data-boundary enforcement at the compiled-package level | Raw episodic content ever crossing to a frontier model |
-| MCP interface (`crucible_think`, `crucible_learn`, `crucible_recall`) extended with `caller_context` | A routing decision returned from any of these calls; they return compiled context and a confidence receipt, nothing else |
+| MCP interface: `crucible_think` to read, `crucible_learn` to record. The caller's identity travels with every request | A routing decision returned from any of these calls; they return compiled context and a confidence receipt, nothing else |
 | Declaration artifacts for namespace and role-class creation | Informal, undocumented namespace creation |
 
 ---
@@ -113,26 +113,24 @@ Row-level security is mandatory. Project Crucible has many principals whose acce
 
 ### Three Pipelines
 
-The first pipeline is the gate evaluation. It runs before the online pipeline's classification step and is itself fed by the same offline trust-calibration process that updates the principal trust ledger.
+The first pipeline is the gate evaluation. It runs before the online pipeline and is itself fed by the same offline trust-calibration process that updates the principal trust ledger.
 
 **Stage 0: Gate Evaluation** (runs before the online pipeline, on every request):
-1. Parse `caller_context`: `principal_type`, `principal_id`, `role_class`, `declared_task`
-2. Look up `principal_id` in the trust ledger; unknown principals default to lowest trust tier
+1. Read the principal's type and ID from the request headers, and `role_class`, `declared_task`, `namespace` and `requested_depth` from the tool arguments
+2. Look up `principal_id` in the trust ledger, and any active operator grant for it in this namespace; unknown principals default to lowest trust tier
 3. Validate `role_class` against the role-class registry for the requested namespace's governing pack; unrecognized role class is rejected outright, not defaulted
 4. Read the namespace's declared `sensitivity_class` and `min_confidence_threshold` per requested compilation depth
 5. Evaluate principal trust tier against namespace sensitivity and requested depth
 6. Return one of: **pass** (proceed to online pipeline at requested depth), **narrow** (proceed at a reduced depth, e.g., semantic only, no episodic), or **reject** (no compilation, reason logged)
 
-**Online pipeline** (serves queries that passed Stage 0, latency-sensitive):
-1. Intent classification (primary + secondary class with confidence)
-2. Namespace resolution
-3. Determine retrieval profiles, bounded by whatever depth Stage 0 authorized
-4. Run profiles in parallel via `tokio::join!`
-5. Apply memory weight modifiers per task class
-6. Rank and trim on scored dimensions, including principal-sourced corroboration weight
-7. Compile package
-8. **Generate confidence receipt**
-9. Audit log, including the Stage 0 decision and its rationale, not just the online pipeline's trace
+**Online pipeline** (serves queries that passed Stage 0, latency-sensitive). Every step runs inside the read-only transaction Stage 0 opened:
+1. Search procedures, facts and episodes, as far as the authorized depth allows
+2. Rank by text match, independent support and contradiction
+3. Compile the package within its size limits
+4. **Generate confidence receipt**
+5. Write the audit entry, including the Stage 0 decision and its rationale. If it cannot be written, nothing is returned
+
+Search uses PostgreSQL full-text search and no model, so results are repeatable. Phase 4 adds semantic search with locally computed embeddings, and intent classification, as further inputs to the same ranking.
 
 **Offline pipeline** (learns from episodes, runs asynchronously):
 1. Ingest episode, in one of four modes: user-authored seed, vendor import, live capture, agent observation
@@ -159,25 +157,30 @@ A namespace shared by human, orchestrator and agent callers has no single party 
 
 | Field | Source | Purpose |
 |---|---|---|
-| `principal_type` | `caller_context` | human / orchestrator / agent. Recorded, and drives output format. It never increases access: it is an unverified claim, and a better floor for humans would reward any agent that claimed to be one. |
-| `principal_id` | `caller_context` | Opaque, stable identifier. Never verified by Project Crucible. Used to look up accumulated trust in the ledger. |
-| `role_class` | `caller_context` | Validated against the role classes of the target namespace's governing pack. |
-| `declared_task` | `caller_context` | What the caller is trying to do. Agents and orchestrators must state it, and a request without it is rejected. For humans it may be inferred from the query. |
+| `principal_type` | `Crucible-Principal-Type` header | human / orchestrator / agent. Recorded, and drives output format. It never increases access: it is an unverified claim, and a better floor for humans would reward any agent that claimed to be one. |
+| `principal_id` | `Crucible-Principal-Id` header | Opaque, stable identifier. Never verified by Project Crucible. Used to look up accumulated trust in the ledger. |
+| `role_class` | Tool argument | Validated against the role classes of the target namespace's governing pack. |
+| `declared_task` | Tool argument | What the caller is trying to do. Agents and orchestrators must state it, and a request without it is rejected. Humans may leave it out. |
 | `namespace.sensitivity_class` | Namespace registry, declared at creation | `high`, `medium` or `low`. Set by whoever defines the namespace's governing skill or solutioning artifact. Never inferred by Project Crucible. |
 | `namespace.min_confidence_threshold[depth]` | Namespace registry, declared at creation | A threshold per compilation depth (episodic / semantic / procedural), since episodic access is higher trust than semantic, which is higher trust than procedural. |
-| `requested_depth` | Derived from the query and `declared_task` | What tier of memory the request is asking to read. |
+| `requested_depth` | Tool argument, `semantic` if left out | What tier of memory the request is asking to read. Never guessed from the query, because a wrong guess would change what is read. |
+| Operator grant | Trust grants, declared by an operator | Raises the principal to `corroborated` in one namespace for a limited time. |
 
 ### Gate Outputs
 
 `pass`, `narrow`, or `reject`, each logged with the full input set and the specific threshold comparison that produced the outcome. A `narrow` result must specify exactly which depth was authorized, since "narrow" without a stated depth is not auditable.
 
+A rejected caller is told only what it can act on: that its principal ID or declared task is missing, that Crucible is temporarily unavailable, or otherwise just `not_authorized`. The specific reason is in the audit log, under the ID the caller receives. Without this, a caller could learn which namespaces exist by trying names.
+
 ### Gate Rules
 
-Depths run from least to most sensitive: procedural, semantic, episodic.
+Depths run from least to most sensitive: procedural, semantic, episodic. They are cumulative: a semantic read includes procedures, and an episodic read includes facts and procedures.
 
 A request is rejected outright if the principal ID is empty, an agent or orchestrator gives no declared task, the namespace is not declared, the role class is not registered in the namespace's governing pack, or the trust ledger records the principal ID as a different principal type.
 
-Otherwise the gate finds the deepest allowed depth. All three limits apply and the strictest wins:
+The principal's trust tier is the higher of the tier it has earned and the tier of an active grant for the namespace.
+
+The gate then finds the deepest allowed depth. All three limits apply and the strictest wins:
 
 1. **Sensitivity.** The namespace's sensitivity class and the principal's trust tier give a maximum depth:
 
@@ -196,7 +199,7 @@ The table and confidence values live in `config/gate.toml`. The engine does not 
 
 ### How the Database Enforces the Decision
 
-The engine connects as a role that cannot bypass row-level security. After a pass or narrow, it opens a transaction limited to the authorized namespace and depth, and row-level security returns only rows within them. With nothing authorized, no episodes are visible.
+The engine connects as a role that cannot bypass row-level security. After a pass or narrow, it opens a transaction limited to the authorized namespace and depth, and row-level security returns only rows within them. With nothing authorized, nothing is visible.
 
 This protects against engine queries that forget a filter. It does not protect against an attacker who fully controls the engine, because the engine sets those values.
 
@@ -208,13 +211,27 @@ Project Crucible never verifies that a `principal_id` is who it claims to be. Th
 
 Mechanically: the first time a `principal_id` is seen, its observations and its declared tasks are treated at the lowest trust tier, identical treatment to an unverified vendor import. As that `principal_id` accumulates observations that get corroborated by independent sources, other principals' observations, human confirmation, semantic facts derived from multiple episodes, its trust tier rises. Trust never rises from self-consistency alone; a principal that only ever corroborates itself does not earn trust, because that is indistinguishable from a principal fabricating a consistent but false narrative. Trust rises only from independent corroboration.
 
+### Operator Grants
+
+On a new system there is nobody to corroborate anyone, so trust that is only ever earned would leave high-sensitivity namespaces closed forever. An operator can therefore grant a principal its first trust, within limits the database enforces:
+
+- A grant raises the principal to `corroborated`, never `established`. Established means independent evidence exists, and nobody can declare that.
+- A grant covers one namespace and expires, after 90 days at most.
+- A grant never changes the trust ledger. Earned and granted trust stay separate, and every receipt and audit entry says which one applied.
+- Grants are never edited or deleted, only revoked.
+- Evidence that would lower a principal's earned trust also revokes its active grants.
+
+Operators use a database role of their own, `crucible_operator`, whose password the engine never has. The operator's name on a grant is a claim, recorded with the database role and time. Because Crucible does not verify identity, anyone who can reach the engine and claim a granted principal ID receives that grant.
+
+### Shared Identifiers
+
 `principal_id` collision or spoofing, where infrastructure outside Project Crucible allows two distinct actual agents to share one identifier, is explicitly named as a caller-side integrity requirement. Project Crucible cannot detect this and does not attempt to. The trust ledger will silently merge their histories, and that is a documented limitation, not a hidden one.
 
 ---
 
 ## Schema
 
-The engine's role can read every table below. Write access is added only when a phase needs it.
+The engine connects as `crucible_app`, which can read every table below except the audit log. Its only write access is adding audit entries. Operators connect as `crucible_operator`, which can declare, grant, revoke and seed, and read the audit log.
 
 ### Episodes
 
@@ -254,7 +271,12 @@ CREATE TABLE crucible_episodes (
   deleted_at      TIMESTAMPTZ,
   deletion_reason TEXT,
 
+  -- Full-text search
+  search          tsvector GENERATED ALWAYS AS
+                    (to_tsvector('english', left(content, 200000))) STORED,
+
   UNIQUE (namespace, source, source_event_id),
+  UNIQUE (namespace, id),
   CHECK (ingestion_mode IN ('user_authored_seed', 'vendor_import')
          OR principal_id IS NOT NULL)
 );
@@ -287,9 +309,38 @@ CREATE INDEX idx_principal_trust_tier ON crucible_principal_trust (trust_tier);
 
 Trust tier recalculation is a scheduled offline task, not a synchronous part of the online pipeline. A principal's tier at query time reflects its state as of the last sweep, not a live recompute, which keeps query latency predictable. A principal with no row is unverified.
 
+### Trust Grants
+
+```sql
+CREATE TABLE crucible_trust_grants (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  principal_id     TEXT NOT NULL REFERENCES crucible_principal_trust (principal_id),
+  namespace        TEXT NOT NULL REFERENCES crucible_namespaces (namespace),
+  trust_tier       TEXT NOT NULL DEFAULT 'corroborated' CHECK (trust_tier = 'corroborated'),
+  reason           TEXT NOT NULL,
+  granted_by       TEXT NOT NULL,
+  granted_by_role  TEXT NOT NULL DEFAULT session_user,
+  granted_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at       TIMESTAMPTZ NOT NULL,
+
+  revoked_at       TIMESTAMPTZ,
+  revoked_by       TEXT,
+  revoked_by_role  TEXT,
+  revoke_reason    TEXT,
+
+  CHECK (expires_at > granted_at AND expires_at <= granted_at + interval '2160 hours')
+);
+
+-- One unrevoked grant per principal and namespace. Granting again revokes the old one.
+CREATE UNIQUE INDEX trust_grants_one_active
+  ON crucible_trust_grants (principal_id, namespace) WHERE revoked_at IS NULL;
+```
+
+A grant is active while it is neither revoked nor expired. A trigger allows only one change to a row, its revocation, and fills in the time and database role itself.
+
 ### Predicate Packs
 
-A pack is a named unit of governance. Namespaces, role classes and, from Phase 2, predicates belong to one.
+A pack is a named unit of governance. Namespaces, role classes and predicates belong to one.
 
 ```sql
 CREATE TABLE crucible_predicate_packs (
@@ -318,7 +369,8 @@ CREATE TABLE crucible_namespaces (
   CHECK (0 <= min_confidence_procedural
          AND min_confidence_procedural <= min_confidence_semantic
          AND min_confidence_semantic <= min_confidence_episodic
-         AND min_confidence_episodic <= 1)
+         AND min_confidence_episodic <= 1),
+  UNIQUE (namespace, governing_pack)
 );
 ```
 
@@ -341,9 +393,172 @@ CREATE TABLE crucible_role_classes (
 );
 ```
 
-### Entities, Facts and Predicates
+### Predicates
 
-Not yet defined. They are designed in Phase 2 with the pipeline that uses them, and will be specified here in full.
+The relationships a pack allows between a subject and a value.
+
+```sql
+CREATE TABLE crucible_predicates (
+  pack           TEXT NOT NULL REFERENCES crucible_predicate_packs (pack),
+  predicate      TEXT NOT NULL,
+  description    TEXT NOT NULL,
+  single_valued  BOOLEAN NOT NULL,  -- a subject can have only one current value
+  declared_by    TEXT NOT NULL,
+  declared_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  PRIMARY KEY (pack, predicate)
+);
+```
+
+### Entities and Facts
+
+```sql
+CREATE TABLE crucible_entities (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  namespace    TEXT NOT NULL REFERENCES crucible_namespaces (namespace),
+  name         TEXT NOT NULL,
+  entity_type  TEXT NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  UNIQUE (namespace, name),
+  UNIQUE (namespace, id)
+);
+
+CREATE TABLE crucible_facts (
+  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  namespace      TEXT NOT NULL,
+  pack           TEXT NOT NULL,
+  subject_id     UUID NOT NULL,
+  predicate      TEXT NOT NULL,
+  object_id      UUID,              -- another entity, or
+  object_value   TEXT,              -- a plain value
+  statement      TEXT NOT NULL,     -- the fact in words, for search and display
+  valid_from     TIMESTAMPTZ NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  superseded_by  UUID,
+
+  -- Kept correct by triggers from the fact's sources
+  supporting_episode_count  INT NOT NULL DEFAULT 0,
+  independent_source_count  INT NOT NULL DEFAULT 0,
+  last_supported_at         TIMESTAMPTZ,
+
+  search         tsvector GENERATED ALWAYS AS (to_tsvector('english', statement)) STORED,
+
+  CHECK (num_nonnulls(object_id, object_value) = 1),
+  CHECK (superseded_by <> id),
+  UNIQUE (namespace, id),
+  FOREIGN KEY (namespace, pack) REFERENCES crucible_namespaces (namespace, governing_pack),
+  FOREIGN KEY (pack, predicate) REFERENCES crucible_predicates (pack, predicate),
+  FOREIGN KEY (namespace, subject_id) REFERENCES crucible_entities (namespace, id),
+  FOREIGN KEY (namespace, object_id) REFERENCES crucible_entities (namespace, id),
+  FOREIGN KEY (namespace, superseded_by) REFERENCES crucible_facts (namespace, id)
+);
+
+CREATE TABLE crucible_fact_sources (
+  namespace   TEXT NOT NULL,
+  fact_id     UUID NOT NULL,
+  episode_id  UUID NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  PRIMARY KEY (fact_id, episode_id),
+  FOREIGN KEY (namespace, fact_id) REFERENCES crucible_facts (namespace, id),
+  FOREIGN KEY (namespace, episode_id) REFERENCES crucible_episodes (namespace, id)
+);
+```
+
+Every link includes the namespace, so nothing can refer to something in another namespace. A fact is current while nothing has superseded it, and only one identical fact can be current at a time.
+
+**Support.** A fact's sources are the undeleted episodes linked to it. Two sources are independent if they come from different principals or, where no principal is recorded, from different source systems. The same principal repeating itself adds an episode but no independence. Source names are supplied by whoever recorded the episode, so this is only as reliable as they are.
+
+**Contradiction.** Two current facts contradict each other if they share a subject and a single-valued predicate but have different values. Both are returned and both are flagged. Crucible does not pick a winner.
+
+### Procedures
+
+A procedure is a named, written way of doing something. It is the only kind of memory a procedural read returns.
+
+```sql
+CREATE TABLE crucible_procedures (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  namespace   TEXT NOT NULL REFERENCES crucible_namespaces (namespace),
+  name        TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  written_by  TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  search      tsvector GENERATED ALWAYS AS (to_tsvector('english', name || ' ' || body)) STORED,
+
+  UNIQUE (namespace, name)
+);
+```
+
+### Who Can See What
+
+| Table | Visible to the engine |
+|---|---|
+| Episodes, fact sources | Episodic depth |
+| Entities, facts with at least one source | Semantic or episodic depth |
+| Procedures | Any authorized depth |
+| Packs, namespaces, role classes, predicates, trust ledger, trust grants | Always; the gate needs them |
+| Audit log | Never |
+
+Which episodes and principals support a fact stays behind the episodic boundary. The counts on the fact itself are enough for a receipt.
+
+### Audit Log
+
+```sql
+CREATE TABLE crucible_audit_log (
+  id                UUID PRIMARY KEY,
+  occurred_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  principal_type    TEXT NOT NULL,
+  principal_id      TEXT NOT NULL,
+  role_class        TEXT NOT NULL,
+  declared_task     TEXT,
+  namespace         TEXT NOT NULL,   -- as claimed; it may not exist
+  requested_depth   TEXT NOT NULL,
+  outcome           TEXT NOT NULL CHECK (outcome IN ('pass', 'narrow', 'reject')),
+  authorized_depth  TEXT,
+  reject_reason     TEXT,
+  decision          JSONB NOT NULL,  -- every gate input and comparison
+  receipt           JSONB NOT NULL,
+  items             JSONB NOT NULL,  -- kind and ID of each item returned
+  timings           JSONB NOT NULL
+);
+```
+
+The engine can only add entries. Operators can only read them. An entry never contains the query or any memory text.
+
+---
+
+## MCP Interface
+
+The engine serves MCP revision 2026-07-28 over Streamable HTTP at `/mcp`. Requests are independent of each other, so each one carries everything the gate needs.
+
+### Headers
+
+| Header | Meaning |
+|---|---|
+| `Authorization: Bearer <token>` | The deployment's shared access token. The engine does not start without one |
+| `Crucible-Principal-Type` | `human`, `orchestrator` or `agent` |
+| `Crucible-Principal-Id` | The caller's stable identifier |
+
+The principal is set in the client's connection settings or by a gateway. It is not a tool argument, because a model chooses those and could be talked into sending a different one.
+
+Checks run in this order: access token, browser origin, principal headers, rate limit, gate. Each principal may make 100 requests a minute, and there is a separate limit for all callers together, because a caller could avoid the first by changing its ID.
+
+### `crucible_think`
+
+| Argument | Required | Meaning |
+|---|---|---|
+| `query` | Yes | What to search for |
+| `namespace` | Yes | Where to search |
+| `role_class` | Yes | The role the caller is acting in |
+| `declared_task` | Agents and orchestrators | What the caller is trying to do |
+| `requested_depth` | No | `procedural`, `semantic` (the default) or `episodic` |
+
+It returns a package and a confidence receipt. A gate rejection is a normal result, with an empty package and a receipt, not a protocol error.
+
+Each item in the package has a `kind` (`procedure`, `fact` or `episode`), the `depth` it belongs to, its `id` and its text. `truncated` says whether matching items were left out. The limits and ranking weights live in `config/ranking.toml`, which is checked at startup like the gate's rules.
+
+`crucible_learn` arrives in Phase 3.
 
 ---
 
@@ -359,9 +574,12 @@ Returned as a structured object alongside the compiled context package on every 
 
 ```json
 {
-  "compilation_depth_authorized": "semantic",
+  "audit_id": "...",
   "gate_outcome": "narrow",
+  "reject_reason": null,
+  "compilation_depth_authorized": "semantic",
   "principal_trust_tier": "corroborated",
+  "principal_trust_basis": "granted",
   "facts": [
     {
       "fact_id": "...",
@@ -372,11 +590,22 @@ Returned as a structured object alongside the compiled context package on every 
       "sole_source_flag": false
     }
   ],
-  "namespace_sensitivity_class": "...",
-  "namespace_confidence_floor_for_depth": 0.75,
+  "namespace_sensitivity_class": "high",
+  "namespace_confidence_floor_for_depth": 0.65,
   "overall_compilation_note": "Episodic access was requested and denied; package compiled at semantic depth only."
 }
 ```
+
+| Field | Meaning |
+|---|---|
+| `principal_trust_basis` | `none` (unverified), `earned`, or `granted` by an operator |
+| `corroboration_count` | Episodes that support the fact |
+| `independent_source_count` | How many of those are independent of each other |
+| `most_recent_corroboration_age_days` | Age of the newest supporting episode |
+| `active_contradiction` | Another current fact disagrees with this one |
+| `sole_source_flag` | There is only one independent source |
+
+On a rejection, every field about the principal's trust or the namespace is null, and `facts` is empty.
 
 Every fact in the package carries its own corroboration data. The package as a whole carries the gate's decision and the namespace context that decision was evaluated against. **This receipt is the only artifact Project Crucible hands to a downstream routing decision.** It is evidence, not a verdict.
 
@@ -446,18 +675,22 @@ Every namespace and role-class creation event produces a structured, reviewable 
 
 `declaration_artifact` holds the authority statement as `authority`. The database refuses a role class without it.
 
+### Declaration Files
+
+Operators declare one pack at a time, with its role classes, predicates and namespaces, in a TOML file that `crucible-cli declare` applies completely or not at all. Applying the same file again changes nothing. A file that would change an existing declaration is refused, so a declaration's reasons always describe the values in force. [`config/examples/incident-response.toml`](config/examples/incident-response.toml) is a complete example.
+
 These records are read, not on a standing cadence, but when something downstream, a gate rejection pattern, a trust ledger anomaly, an audit request, suggests the original declaration needs revisiting. This mirrors the same exception-based review discipline established for Confidence Routing Gates: instrumentation watches continuously, humans are pulled in by evidence, not by patrol.
 
 ---
 
 ## Observability
 
-All observability data is captured via the `tracing` crate and stored in `crucible_audit_log`.
+Every decision is logged through the `tracing` crate and stored in `crucible_audit_log`.
 
 ### Per-Request (Online, Gate + Pipeline)
 - Stage 0 inputs in full: `principal_type`, `principal_id`, `role_class`, `declared_task`, `requested_depth`
 - Stage 0 outcome: pass / narrow / reject, with the specific threshold comparison
-- Classification, retrieval, ranking and compilation results, with latency per stage
+- The kind and ID of each item returned, with latency per stage
 - The full confidence receipt returned with the compiled package
 
 ### Per-Ingestion (Offline)
@@ -475,11 +708,11 @@ All observability data is captured via the `tracing` crate and stored in `crucib
 
 | Phase | Milestone | Deliverable |
 |---|---|---|
-| 1 | **Schema + Stage 0 Skeleton** | Migrations for episodes (with `principal_id`, `ingestion_mode` including `agent_observation`), principal trust ledger, namespace registry, role-class registry. Stage 0 gate implemented as a real function: takes `caller_context`, returns pass/narrow/reject against the rules in `config/gate.toml`. No frontier routing yet. |
-| 2 | **Confidence Receipt + Online Pipeline Integration** | Online pipeline emits a structured confidence receipt on every `crucible_think` call. Per-fact corroboration tracking wired into the ranking stage. Gate decisions logged to audit. |
+| 1 | **Schema + Stage 0 Skeleton** | Migrations for episodes (with `principal_id`, `ingestion_mode` including `agent_observation`), principal trust ledger, namespace registry, role-class registry. Stage 0 gate implemented as a real function: takes a request, returns pass/narrow/reject against the rules in `config/gate.toml`. No frontier routing yet. |
+| 2 | **Operator Trust, Compiled Memory and Receipts** | Operator commands for declarations, trust grants, seeding and the audit log. `crucible_think` over MCP returns a ranked package and a structured confidence receipt with corroboration per fact. Every decision is stored in the audit log. |
 | 3 | **Agent Observation Ingestion** | `crucible_learn` accepts agent-formatted payloads. Trust ledger recalculation as a scheduled offline task. Corroboration/contradiction detection against existing facts. |
 | 4 | **Inference Routing** | Local-default classification and extraction. Frontier escalation policy implemented as an explicit, logged routing decision operating only on compiled packages, never raw episodic content. |
-| 5 | **Declaration Tooling + Dashboard** | CLI or minimal UI for namespace and role-class declaration, producing the structured artifacts specified above. Dashboard views for gate decisions, trust ledger, and confidence receipts. |
+| 5 | **Dashboard** | Views for gate decisions, trust, declarations and confidence receipts. |
 | **Gate** | **End of Phase 2** | Stage 0 must demonstrably narrow or reject requests against real namespace sensitivity declarations, not just pass everything through. If the gate is a no-op in practice, do not proceed to Phase 3 until it is exercised by real policy. |
 
 ---
@@ -490,6 +723,7 @@ All observability data is captured via the `tracing` crate and stored in `crucib
 |---|---|---|
 | Direct interoperability contract with CRG | The boundary (Project Crucible produces signals, CRG produces routing decisions) is specified; the wire-level integration is not, since CRG itself is still being specified independently | When CRG and Project Crucible have a concrete shared deployment to integrate against |
 | Cross-namespace synthesis for high-trust orchestrator principals | Namespace isolation is intentionally hard in v1 | After gate logs show a consistent, justified pattern of orchestrators needing synthesis across namespace boundaries they're otherwise entitled to read |
-| Formal IAM integration pattern (SSO/OIDC claim mapping into `caller_context`) | Out of scope per this project's own stance: identity verification belongs to infrastructure outside Project Crucible | When a concrete enterprise deployment defines its actual IAM stack |
+| Formal IAM integration pattern (SSO/OIDC claim mapping into the principal headers) | Out of scope per this project's own stance: identity verification belongs to infrastructure outside Project Crucible | When a concrete enterprise deployment defines its actual IAM stack |
 | Variance-style monitoring of gate outcomes (a misconfigured namespace threshold producing inconsistent pass/reject patterns) | Conceptually borrowed from CRG's variance-within-bucket mechanism but not yet adapted to Project Crucible's gate; needs its own design pass rather than a hasty transplant | After Phase 2 produces enough gate decision volume to evaluate whether this is needed |
+| A separate `crucible_recall` tool | It was named early on, but nothing says how it would differ from `crucible_think` | When a caller needs something `crucible_think` cannot do |
 | Multi-region or multi-instance deployment | v1 targets a single deployment per organization, consistent with the customer-controlled VPC or on-prem model | If enterprise scale requires geographic distribution |

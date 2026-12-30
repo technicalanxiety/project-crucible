@@ -1,10 +1,10 @@
 ## Project Crucible Implementation Plan
 
-This plan covers the five phases that follow the [Crucible specification](README.md). Each phase gets its own working plan before it is built: [Phase 0](docs/phase-0-plan.md) and [Phase 1](docs/phase-1-plan.md).
+This plan covers the five phases that follow the [Crucible specification](README.md). Each phase gets its own working plan before it is built: [Phase 0](docs/phase-0-plan.md), [Phase 1](docs/phase-1-plan.md) and [Phase 2](docs/phase-2-plan.md).
 
 Crucible is a standalone system. It is not a fork or extension of Loom, and it does not copy or depend on Loom's code, schema or migrations.
 
-> **Phases 2–5 below need replanning.** They were written as changes to an existing engine, so they describe the MCP server, ingestion, extraction, retrieval, ranking and dashboard as if they already existed. Crucible has none of these yet, and the time estimates leave them out. Replan each phase before starting it.
+> **Phases 3–5 below need replanning.** They were written as changes to an existing engine, so they describe ingestion, extraction, a scheduler and the dashboard as if they already existed. Crucible has none of these yet, and the time estimates leave them out. Replan each phase before starting it.
 
 ---
 
@@ -26,13 +26,13 @@ Phase 0: Workspace Scaffolding (CI, migration runner, test harness)
   ↓ (must complete before Phase 1)
 Phase 1: Schema + Stage 0 Skeleton
   ↓ (must complete before Phase 2)
-Phase 2: Confidence Receipt + Gate Integration ← GATE GATING MILESTONE
+Phase 2: Operator Trust, Compiled Memory and Receipts ← GATE GATING MILESTONE
   ↓ (must complete before Phase 3)
 Phase 3: Agent Observation + Trust Calibration
   ↓ (can run in parallel with Phase 4)
 Phase 4: Inference Routing
   ↓ (can run in parallel with Phase 5)
-Phase 5: Declaration Tooling + Dashboard
+Phase 5: Dashboard
 ```
 
 **Critical dependencies:**
@@ -49,179 +49,9 @@ Crucible's schema for namespaces, roles, principals and episodes, and a working 
 
 ---
 
-## Phase 2: Confidence Receipt + Online Pipeline Integration
+## Phase 2: Operator Trust, Compiled Memory and Receipts
 
-**Timeline estimate:** 3-4 weeks  
-**Gating milestone:** Stage 0 must demonstrably narrow/reject requests against real declarations
-
-### Milestones
-
-#### 2.1 Confidence Receipt Type + Serialization
-
-Create `src/types/confidence_receipt.rs`:
-
-```rust
-pub struct ConfidenceReceipt {
-    pub compilation_depth_authorized: CompilationDepth,
-    pub gate_outcome: GateOutcome,
-    pub principal_trust_tier: TrustTier,
-    pub facts: Vec<FactCorroborationInfo>,
-    pub namespace_sensitivity_class: String,
-    pub namespace_confidence_floor_for_depth: f32,
-    pub overall_compilation_note: String,
-}
-
-pub struct FactCorroborationInfo {
-    pub fact_id: Uuid,
-    pub corroboration_count: i32,
-    pub independent_source_count: i32,
-    pub most_recent_corroboration_age_days: i32,
-    pub active_contradiction: bool,
-    pub sole_source_flag: bool,
-}
-```
-
-This receipt is the only artifact returned alongside the compiled context package on `crucible_think`.
-
-**Completion criteria:**
-- `ConfidenceReceipt` serializes to JSON per the spec example
-- Unit tests verify all fields are present and properly typed
-- Is part of the `crucible_think` response
-
----
-
-#### 2.2 Stage 0 Gate Integration into Online Pipeline
-
-Modify `src/api/mcp.rs::handle_crucible_think()` to call Stage 0 gate before retrieval:
-
-**New flow:**
-```
-handle_crucible_think
-  ↓
-Extract caller_context from request headers or body
-  ↓
-Call gate::evaluate_stage_0(GateInput) ← NEW
-  ↓
-  If Reject: log audit, return confidence receipt with Reject outcome, no context package
-  If Narrow: proceed to online pipeline with narrow depth
-  If Pass: proceed to online pipeline with full depth
-  ↓
-[Existing online pipeline: classify → retrieve → weight → rank → compile]
-  ↓
-[NEW] Generate confidence receipt with per-fact corroboration data
-  ↓
-Return context package + confidence receipt + compilation_id
-```
-
-**Key implementation:**
-- Extract `CallerContext` from request. Options:
-  - JSON body field (if sent by agent or orchestrator)
-  - Header (if sent by gateway/IAM layer)
-  - Reject the request if absent
-- Call gate synchronously (must complete in <1ms)
-- If gate rejects, return empty context package with Reject receipt (not an HTTP error)
-- Log full gate decision to audit log: inputs, outcome, threshold comparison
-
-**Schema for per-fact corroboration:**
-The ranking stage already has access to `source_episodes`. Extend this to count:
-- How many independent principals have contributed to this fact's provenance
-- How many times this fact has been corroborated vs. contradicted
-- Store this in a new `crucible_fact_corroboration` table or as a view
-
-**Completion criteria:**
-- `handle_crucible_think` calls gate before retrieval
-- Gate rejection returns 200 OK with Reject receipt (not HTTP error)
-- Confidence receipt includes per-fact corroboration counts
-- Audit log captures full gate decision
-- End-to-end latency impact <10ms (gate is fast, RLS check adds latency)
-- Integration test: send request with low-trust principal for high-sensitivity namespace, verify Reject
-
----
-
-#### 2.3 Per-Fact Corroboration Tracking
-
-Add corroboration metadata to the ranking stage:
-
-**New database table:**
-```sql
-CREATE TABLE crucible_fact_corroboration (
-  fact_id UUID PRIMARY KEY REFERENCES crucible_facts(id),
-  corroboration_count INT DEFAULT 0,
-  independent_source_count INT DEFAULT 0,
-  most_recent_corroboration_at TIMESTAMPTZ,
-  active_contradiction BOOLEAN DEFAULT false,
-  sole_source_flag BOOLEAN DEFAULT false,
-  last_updated_at TIMESTAMPTZ DEFAULT now()
-);
-```
-
-**Ranking stage changes (in `src/pipeline/online/rank.rs`):**
-- When ranking candidates, query `crucible_fact_corroboration` for each fact
-- Integrate corroboration count into scoring formula (new dimension)
-  - More corroborations = higher score (independent verification)
-  - Active contradiction = lower score
-  - Sole source = slightly lower score (less reliable)
-- Return corroboration data in the `selected_items` JSONB for audit log
-
-**Completion criteria:**
-- Per-fact corroboration query runs in parallel with existing retrieval
-- Corroboration count affects final ranking (verifiable in test)
-- Corroboration data flows through to audit log and confidence receipt
-- Unit test: mock 2 independent sources for fact A, 1 source for fact B, verify A ranks higher
-
----
-
-#### 2.4 Gate Decision Logging + Audit Trail
-
-Extend `crucible_audit_log` with gate-specific columns:
-
-```sql
-ALTER TABLE crucible_audit_log ADD COLUMN (
-  principal_id TEXT,
-  principal_type TEXT,
-  role_class TEXT,
-  declared_task TEXT,
-  gate_outcome TEXT,
-  gate_reason TEXT,
-  compilation_depth_authorized TEXT,
-  confidence_receipt JSONB
-);
-```
-
-Every `crucible_think` call logs:
-- Stage 0 inputs (principal_type, principal_id, role_class, declared_task, requested_depth)
-- Stage 0 outcome (pass/narrow/reject, specific threshold comparison)
-- Full confidence receipt as JSONB
-- Existing pipeline telemetry (classification, retrieval, ranking, compilation)
-
-**Completion criteria:**
-- Audit entries include gate decision + confidence receipt
-- Dashboard can query gate decision history per principal or namespace
-- Test verifies audit log captures both Accept and Reject outcomes
-
----
-
-### Test Strategy for Phase 2
-
-**Unit tests:**
-- Confidence receipt JSON serialization
-- Gate → online pipeline routing logic
-- Per-fact corroboration scoring impact
-
-**Integration tests:**
-- End-to-end `crucible_think` with gate enabled
-- Gate rejects low-trust principal for high-sensitivity namespace
-- Confidence receipt properly populated with per-fact corroboration data
-- Audit log captures full decision trail
-
-**Manual acceptance criteria (GATING MILESTONE):**
-- Deploy Phase 1+2 to local Docker Compose
-- Create two namespaces: one high-sensitivity, one low
-- Create two principals: one unverified, one corroborated
-- Seed data: high-confidence facts via human seed, low-confidence via agent observation
-- Run crucible_think queries with various (namespace, principal) combos
-- **Verify in dashboard that gate demonstrably narrows or rejects** (not just passing everything through)
-- Gate must actually change behavior based on configuration, or Phase 3 does not start
+Operator commands, the facts and procedures that can be read, and `crucible_think` over MCP with receipts and an audit log. Its steps, decisions and status are in [docs/phase-2-plan.md](docs/phase-2-plan.md).
 
 ---
 
@@ -518,55 +348,14 @@ Ensure embeddings remain local-only:
 
 ---
 
-## Phase 5: Declaration Tooling + Dashboard
+## Phase 5: Dashboard
 
 **Timeline estimate:** 3-4 weeks  
 **Prerequisite:** Phases 1-4 complete
 
 ### Milestones
 
-#### 5.1 Namespace & Role Class Declaration CLI
-
-Create `crucible-cli` (Rust binary, part of the workspace):
-
-**CLI commands:**
-
-```bash
-crucible-cli namespace declare \
-  --namespace production_incidents \
-  --sensitivity HIGH \
-  --reason "Contains customer incident details" \
-  --governing-pack core \
-  --confidence-episodic 0.85 \
-  --confidence-semantic 0.65 \
-  --confidence-procedural 0.40
-
-crucible-cli role-class declare \
-  --role-class incident_responder \
-  --pack core \
-  --description "On-call responder with access to raw incidents" \
-  --default-min-trust-tier corroborated
-```
-
-**Declaration record generation:**
-- Creates `declaration_artifact` JSONB in database
-- Includes CLI invocation timestamp, operator identity (from env var), full arguments
-- Artifact is immutable; updates create new records
-- Dashboard shows full audit trail of declaration changes
-
-**Validation:**
-- Namespace must not already exist (no overwrites, only new declarations)
-- Role class must belong to declared pack
-- Sensitivity class must be from vocabulary (or check against hardcoded enum)
-- Confidence thresholds must be 0.0-1.0 and episodic ≥ semantic ≥ procedural
-
-**Completion criteria:**
-- CLI commands produce correct database entries
-- Declaration artifacts capture full context
-- Test: declare namespace, verify artifact in database with all fields
-- Test: reject invalid sensitivity class
-
----
+Declaration commands moved to Phase 2.
 
 #### 5.2 Dashboard Views (Minimal Web UI)
 
@@ -667,71 +456,7 @@ GET /dashboard/inference-policies
 
 ---
 
-## Rust Codebase Module Structure
-
-```
-crucible-engine/
-├── Cargo.toml                    
-├── migrations/
-│   ├── 001_crucible_principal_trust.sql
-│   ├── 002_crucible_namespaces.sql
-│   ├── 003_crucible_role_classes.sql
-│   ├── 004_episodes_principal_fields.sql
-│   ├── 005_rls_policies.sql
-│   └── 006_audit_enhancements.sql
-├── src/
-│   ├── main.rs                  (unmodified, spawns new worker tasks)
-│   ├── lib.rs                   (re-exports gate, inference modules)
-│   ├── gate/                    (NEW — Phase 1-2)
-│   │   ├── mod.rs
-│   │   ├── evaluator.rs         (stage 0 gate logic)
-│   │   ├── thresholds.rs        (rules from config/gate.toml)
-│   │   └── types.rs             (CallerContext, GateOutcome)
-│   ├── inference/               (NEW — Phase 4)
-│   │   ├── mod.rs
-│   │   ├── escalation_policy.rs (frontier escalation decision)
-│   │   └── routing.rs           (local vs. frontier routing)
-│   ├── pipeline/
-│   │   ├── offline/
-│   │   │   ├── mod.rs           (unmodified)
-│   │   │   └── trust_calibration.rs  (NEW — Phase 3)
-│   │   └── online/
-│   │       ├── mod.rs           (add gate call)
-│   │       └── corroboration.rs (NEW — Phase 2, per-fact tracking)
-│   ├── api/
-│   │   ├── mcp.rs               (integrate gate into crucible_think)
-│   │   ├── dashboard.rs         (extend with Phase 5 endpoints)
-│   │   └── rest.rs              (no changes)
-│   ├── types/
-│   │   ├── confidence_receipt.rs (NEW — Phase 2)
-│   │   └── mcp.rs               (extend ThinkRequest with CallerContext)
-│   ├── worker/
-│   │   ├── scheduler.rs         (add trust recalculation task — Phase 3)
-│   │   └── processor.rs         (integrate trust calibration — Phase 3)
-│   └── db/
-│       ├── pool.rs              (runs migrations, no changes to logic)
-│       └── audit.rs             (extend with gate columns — Phase 2)
-└── tests/
-    ├── gate_evaluation.rs       (Phase 1-2 tests)
-    ├── agent_observation.rs     (Phase 3 tests)
-    ├── inference_routing.rs     (Phase 4 tests)
-    └── e2e_scenarios.rs         (integration tests across phases)
-```
-
-**New Cargo dependencies (Phase 4):**
-```toml
-governor = "0.10"           # Rate limiting for per-principal request shaping
-```
-
----
-
 ## Architectural Decision Points Requiring Early Validation
-
-### 2. **RLS Performance Overhead (Phase 1, Week 2)**
-- **Decision:** Test row-level security performance on PostgreSQL before full rollout
-- **Risk:** RLS can add 5-15% query latency per policy; cumulative impact unknown
-- **Validation:** Create test database with 100K episodes + 3 RLS policies, benchmark query latency
-- **Exit criteria:** RLS overhead <5% on queries, OR redesign to application-layer filtering
 
 ### 3. **Trust Tier Thresholds (Phase 3, Week 1)**
 - **Decision:** Hardcode thresholds (1 corroboration → corroborated, 5 → established) vs. configurable
@@ -755,18 +480,6 @@ governor = "0.10"           # Rate limiting for per-principal request shaping
 
 ## Testing Strategy by Phase
 
-### Phase 1: Schema + Gate Skeleton
-- **Unit:** Schema idempotency, gate matrix coverage
-- **Integration:** RLS blocks unauthorized reads, gate latency <1ms
-- **Manual:** Local Docker Compose deployment, seed data, verify gate outputs
-- **Acceptance:** Gate evaluates correctly against the configured rules
-
-### Phase 2: Confidence Receipt + Online Pipeline
-- **Unit:** Receipt JSON structure, gate → pipeline routing
-- **Integration:** End-to-end crucible_think with gate enabled
-- **Manual:** Dashboard shows gate decisions, confidence receipt visible
-- **GATING CRITERION:** Gate demonstrably narrows or rejects requests (not pass-through)
-
 ### Phase 3: Agent Observation + Trust Calibration
 - **Unit:** Corroboration/contradiction detection, trust tier recalculation
 - **Integration:** Agent observation ingestion, trust tier progression over time
@@ -779,8 +492,7 @@ governor = "0.10"           # Rate limiting for per-principal request shaping
 - **Manual:** Network inspection confirms no raw content to frontier model
 - **Acceptance:** Escalation policy enforced, boundary is hard
 
-### Phase 5: Declaration Tooling + Dashboard
-- **Unit:** CLI argument parsing, declaration artifact generation
+### Phase 5: Dashboard
 - **Integration:** CLI → database → dashboard API → UI
 - **Manual:** Declare namespace, view in dashboard, data consistent
 - **Acceptance:** All dashboard views render, data is accurate and auditable
@@ -808,7 +520,6 @@ governor = "0.10"           # Rate limiting for per-principal request shaping
 
 | Component | Strategy |
 |-----------|----------|
-| **RLS Policies** | Prototype on test database before applying to production schema; measure performance overhead |
 | **Corroboration Detection** | Prototype with simple string matching first (same subject/predicate/object), then add entity resolution |
 | **Trust Tier Recalculation** | Prototype with manual trigger (CLI command), then add scheduler |
 | **Inference Escalation** | Prototype by adding log statements first (no actual frontier calls), then route to real frontier model |
@@ -881,15 +592,6 @@ The happy-path phases above do not address what happens when components fail mid
 
 ## Additional Implementation Guidance
 
-### Rate Limiting Placement (governor)
-
-The `governor` crate is appropriate, but the threat model needs specificity:
-
-- **Placement:** Per-principal rate limiting, evaluated *after* principal identity extraction but *before* gate evaluation.
-- **What it protects against:** A single principal (identified by `principal_id`) overwhelming the gate and downstream pipeline with volume. This is a resource-exhaustion defense, not a security boundary.
-- **What it does NOT protect against:** Identity spoofing (multiple agents claiming the same `principal_id`). That is an IAM-layer concern, explicitly out of scope.
-- **Default limit:** 100 requests/minute per principal, configurable per namespace. Orchestrators may have higher limits than individual agents.
-
 ### Migration Naming Convention
 
 Create every migration with `scripts/phase0/migrate.sh new <name>`, which generates a full timestamp and a pair of up/down files:
@@ -901,23 +603,6 @@ Create every migration with `scripts/phase0/migrate.sh new <name>`, which genera
 
 SQLx reads everything before the first underscore as the migration's version, and versions must be unique. Names such as `20250624_001_...` and `20250624_002_...` would share version `20250624` and conflict. The numbered filenames elsewhere in this plan show order and purpose only.
 
-### Per-Fact Corroboration: Materialized View Strategy
-
-The `crucible_fact_corroboration` table (Phase 2.3) risks write amplification at scale if updated on every ingestion event. Preferred approach:
-
-- Implement as a **materialized view** refreshed on the trust recalculation schedule (every 6 hours by default).
-- The ranking pipeline queries the materialized view (fast reads, no per-ingestion writes).
-- For the confidence receipt, use the materialized data (6-hour staleness is acceptable — trust changes are gradual by design).
-- If real-time corroboration data is needed for a specific use case, add a targeted query at that point rather than maintaining a live summary table.
-
-### Agent Callers and `declared_task`
-
-The spec's gate inputs include `declared_task` for classification, but agent callers populate this differently than human callers:
-
-- **Human callers:** `declared_task` is inferred from conversational text by the classification pipeline.
-- **Agent/orchestrator callers:** `declared_task` is populated directly in the `caller_context` JSON body field. Agents know what task they are performing; they do not need inference.
-- **Validation:** If `principal_type` is `agent` or `orchestrator` and `declared_task` is empty, reject at the gate (agents must declare intent explicitly).
-
 ---
 
 ## Summary: 5-Phase Roadmap
@@ -925,10 +610,10 @@ The spec's gate inputs include `declared_task` for classification, but agent cal
 ```
 Week 0-1:   Phase 0  → Workspace Scaffolding (CI, test harness, migration runner)
 Week 1-3:   Phase 1  → Schema + Gate Skeleton
-Week 4-7:   Phase 2  → Confidence Receipt + Online Pipeline [GATING: Gate must filter]
+Week 4-7:   Phase 2  → Operator Trust, Compiled Memory, Receipts [GATING: Gate must filter]
 Week 8-11:  Phase 3  → Agent Observation + Trust Calibration
 Week 12-14: Phase 4  → Inference Routing [GATING: No raw content to frontier]
-Week 15-18: Phase 5  → Declaration Tooling + Dashboard [SHIP v1]
+Week 15-18: Phase 5  → Dashboard [SHIP v1]
 ```
 
 **Total estimate:** 22-24 weeks (~5.5-6 months) for a team of 1 full-time engineer. The original 18-week estimate underweights Phase 3 complexity (entity resolution for corroboration detection) and Phase 5 frontend work. Consider scoping Phase 5 to CLI-only for v1 and deferring the React dashboard to reduce to ~20 weeks.
