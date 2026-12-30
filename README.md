@@ -41,7 +41,7 @@ Project Crucible forks Loom's stack choices because the underlying engineering r
 | **Database** | PostgreSQL 16 + pgvector + pgAudit | Single system of record, identical to Loom. Row-level security (RLS) is used for tenant and namespace boundary enforcement, a requirement Loom never had because Loom has no multi-principal isolation problem. |
 | **LLM Inference** | Ollama (local), frontier fallback under explicit policy | Local inference is default for cost, latency, and data locality. Frontier fallback is a routed escalation, never a default path, and operates only on the compiled context package, never on raw episodic content. See Section on Inference Routing. |
 | **Bootstrap / Declaration Tooling** | Rust (crucible-cli) | Run-once transformation and declaration-artifact tooling, same role as Loom's bootstrap scripts. Single language across the project simplifies build and deployment. |
-| **Build Tooling** | Claude Code | Implementation. No Kiro dependency assumed; not load-bearing to this spec. |
+| **Build Tooling** | Claude Code | Implementation. Not load-bearing to this spec. |
 
 ### Key Rust Crates
 

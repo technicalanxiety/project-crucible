@@ -973,20 +973,9 @@ These are designed as future extensions, not as gaps to be filled in v1.
 
 ---
 
-## Phase 0: Pre-Phase Checklist
+## Phase 0: Workspace Scaffolding
 
-Before Phase 1 begins writing schema, complete the following scaffolding:
-
-- [ ] Scaffold the Rust workspace (`crucible-engine/Cargo.toml`, `src/main.rs`, `src/lib.rs`)
-- [ ] Set up CI pipeline (GitHub Actions or equivalent): build, clippy, test
-- [ ] Define the migration runner (sqlx-cli or refinery) and verify it runs against a local Postgres
-- [ ] Establish the integration test harness: Docker Compose for test database, test fixtures
-- [ ] Create the project directory structure matching the module layout in this plan
-- [ ] Pin initial Cargo dependencies with exact versions
-- [ ] Set up `tracing` subscriber and basic structured logging
-- [ ] Verify Ollama is accessible from the engine container
-
-This phase has no gating milestone — it is simply the foundation that makes Phase 1 productive from day one.
+Phase 0 must be complete before Phase 1 begins writing schema. Its steps, decisions and status are in [docs/phase-0-plan.md](docs/phase-0-plan.md).
 
 ---
 
@@ -1075,18 +1064,14 @@ The `governor` crate is appropriate, but the threat model needs specificity:
 
 ### Migration Naming Convention
 
-Use timestamp-prefixed names to avoid ordering conflicts as migrations accumulate across phases:
+Create every migration with `scripts/phase0/migrate.sh new <name>`, which generates a full timestamp and a pair of up/down files:
 
 ```
-20250624_001_crucible_principal_trust.sql
-20250624_002_crucible_namespaces.sql
-20250624_003_crucible_role_classes.sql
-20250625_004_episodes_principal_fields.sql
-20250625_005_rls_policies.sql
-20250625_006_audit_enhancements.sql
+20270104153000_crucible_principal_trust.up.sql
+20270104153000_crucible_principal_trust.down.sql
 ```
 
-This prevents conflicts when later phases add migrations between existing ones.
+SQLx reads everything before the first underscore as the migration's version, and versions must be unique. Names such as `20250624_001_...` and `20250624_002_...` would share version `20250624` and conflict. The numbered filenames elsewhere in this plan show order and purpose only.
 
 ### Per-Fact Corroboration: Materialized View Strategy
 
