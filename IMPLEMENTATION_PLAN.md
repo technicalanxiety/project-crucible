@@ -1,23 +1,25 @@
-## Super Loom Implementation Plan
+## Project Crucible Implementation Plan
 
-Based on my analysis of the specification and Loom v3 codebase patterns, here is a comprehensive 5-phase implementation plan for Super Loom:
+Based on my analysis of the specification and Loom v3 codebase patterns, here is a comprehensive 5-phase implementation plan for Project Crucible:
 
 ---
 
 ## Executive Summary
 
-Super Loom adds three architectural layers to Loom v3:
+Project Crucible adds three architectural layers to Loom v3:
 1. **Multi-principal isolation** via Row-Level Security and principal identity tracking
 2. **Stage 0 Confidence Gate** that evaluates trust before retrieval proceeds
 3. **Principal Trust Ledger** that empirically calibrates confidence over time through corroboration
 
-The spec intentionally defers identity verification (handled by external IAM) while building an evidence-based trust system inside Super Loom. All five phases have been designed for incremental delivery with clear gating criteria.
+The spec intentionally defers identity verification (handled by external IAM) while building an evidence-based trust system inside Project Crucible. All five phases have been designed for incremental delivery with clear gating criteria.
 
 ---
 
 ## Phase Architecture & Critical Path
 
 ```
+Phase 0: Workspace Scaffolding (CI, migration runner, test harness)
+  ↓ (must complete before Phase 1)
 Phase 1: Schema + Stage 0 Skeleton
   ↓ (must complete before Phase 2)
 Phase 2: Confidence Receipt + Gate Integration ← GATE GATING MILESTONE
@@ -48,13 +50,13 @@ Phase 5: Declaration Tooling + Dashboard
 Create migration set that builds on Loom v3 schema:
 
 **New tables:**
-- `superloom_principal_trust` — Principal trust ledger tracking corroboration/contradiction
-- `superloom_namespaces` — First-class namespace entity with sensitivity declarations
-- `superloom_role_classes` — Role class registry (governance per predicate pack)
+- `crucible_principal_trust` — Principal trust ledger tracking corroboration/contradiction
+- `crucible_namespaces` — First-class namespace entity with sensitivity declarations
+- `crucible_role_classes` — Role class registry (governance per predicate pack)
 
 **Schema modifications:**
-- Extend `superloom_episodes` with `principal_id` (nullable, required for `agent_observation` mode)
-- Extend `superloom_episodes` with `ingestion_mode` enum to include `agent_observation`
+- Extend `crucible_episodes` with `principal_id` (nullable, required for `agent_observation` mode)
+- Extend `crucible_episodes` with `ingestion_mode` enum to include `agent_observation`
 - Add Row-Level Security policies on all sensitive tables to enforce namespace + principal boundaries
 
 **Database-layer isolation:**
@@ -64,17 +66,17 @@ Create migration set that builds on Loom v3 schema:
 **Key implementation notes:**
 - Copy Loom's migrations verbatim for inherited tables (episodes, entities, facts, predicates)
 - Create 6-8 new migration files:
-  - `001_superloom_principal_trust.sql`
-  - `002_superloom_namespaces.sql`
-  - `003_superloom_role_classes.sql`
+  - `001_crucible_principal_trust.sql`
+  - `002_crucible_namespaces.sql`
+  - `003_crucible_role_classes.sql`
   - `004_episodes_principal_fields.sql`
   - `005_rls_policies.sql`
   - `006_audit_enhancements.sql`
-- RLS policies must use `current_setting('superloom.principal_id')` context variable (set per connection)
+- RLS policies must use `current_setting('crucible.principal_id')` context variable (set per connection)
 
 **Completion criteria:**
 - All 6-8 migrations apply cleanly in order
-- `psql` can query `superloom_principal_trust`, `superloom_namespaces`, `superloom_role_classes`
+- `psql` can query `crucible_principal_trust`, `crucible_namespaces`, `crucible_role_classes`
 - Test RLS by creating two principals, inserting namespace with one, verifying other cannot read
 - `pgAudit` logs access events to `pgaudit.log`
 
@@ -82,7 +84,7 @@ Create migration set that builds on Loom v3 schema:
 
 #### 1.2 Stage 0 Gate: Skeleton + Hardcoded Threshold Table
 
-Create `superloom-engine/src/gate/` module with the gate evaluation logic:
+Create `crucible-engine/src/gate/` module with the gate evaluation logic:
 
 **Module structure:**
 ```
@@ -133,7 +135,7 @@ pub async fn evaluate_stage_0(
     input: GateInput,
     pools: &DbPools,
 ) -> Result<GateOutcome, GateError> {
-    // 1. Look up principal in superloom_principal_trust, default to UNVERIFIED
+    // 1. Look up principal in crucible_principal_trust, default to UNVERIFIED
     // 2. Validate role_class against role_classes table for namespace's pack
     // 3. Read namespace sensitivity_class and min_confidence_threshold
     // 4. Look up in threshold matrix
@@ -247,7 +249,7 @@ Return context package + confidence receipt + compilation_id
 The ranking stage already has access to `source_episodes`. Extend this to count:
 - How many independent principals have contributed to this fact's provenance
 - How many times this fact has been corroborated vs. contradicted
-- Store this in a new `superloom_fact_corroboration` table or as a view
+- Store this in a new `crucible_fact_corroboration` table or as a view
 
 **Completion criteria:**
 - `handle_loom_think` calls gate before retrieval
@@ -265,7 +267,7 @@ Add corroboration metadata to the ranking stage:
 
 **New database table:**
 ```sql
-CREATE TABLE superloom_fact_corroboration (
+CREATE TABLE crucible_fact_corroboration (
   fact_id UUID PRIMARY KEY REFERENCES loom_facts(id),
   corroboration_count INT DEFAULT 0,
   independent_source_count INT DEFAULT 0,
@@ -277,7 +279,7 @@ CREATE TABLE superloom_fact_corroboration (
 ```
 
 **Ranking stage changes (in `src/pipeline/online/rank.rs`):**
-- When ranking candidates, query `superloom_fact_corroboration` for each fact
+- When ranking candidates, query `crucible_fact_corroboration` for each fact
 - Integrate corroboration count into scoring formula (new dimension)
   - More corroborations = higher score (independent verification)
   - Active contradiction = lower score
@@ -294,10 +296,10 @@ CREATE TABLE superloom_fact_corroboration (
 
 #### 2.4 Gate Decision Logging + Audit Trail
 
-Extend `superloom_audit_log` with gate-specific columns:
+Extend `crucible_audit_log` with gate-specific columns:
 
 ```sql
-ALTER TABLE superloom_audit_log ADD COLUMN (
+ALTER TABLE crucible_audit_log ADD COLUMN (
   principal_id TEXT,
   principal_type TEXT,
   role_class TEXT,
@@ -439,14 +441,14 @@ Create scheduled offline task in `src/worker/scheduler.rs`:
 **Scheduled task (runs every 6 hours, configurable):**
 ```rust
 pub async fn recalculate_trust_tiers(pools: &DbPools) -> Result<TrustRecalcResult, WorkerError> {
-    // For each principal in superloom_principal_trust:
+    // For each principal in crucible_principal_trust:
     //   1. Sum corroboration_count and contradiction_count from all episodes
     //   2. Compute trust_tier:
     //      - unverified: 0 corroborations
     //      - corroborated: 1+ corroborations, no contradictions (or ratio > 5:1)
     //      - established: 5+ corroborations, multiple independent sources, ratio > 10:1
-    //   3. Update superloom_principal_trust with new tier and last_recalculated_at
-    //   4. Log to superloom_audit_log
+    //   3. Update crucible_principal_trust with new tier and last_recalculated_at
+    //   4. Log to crucible_audit_log
 }
 
 pub struct TrustRecalcResult {
@@ -516,7 +518,7 @@ Modify `src/llm/client.rs` and extraction/classification logic:
 - All classification and extraction runs via Ollama (local)
 - Only frontier fallback is hardcoded for specific models
 
-**Super Loom change:**
+**Project Crucible change:**
 - Explicitly route all classification and extraction requests to Ollama
 - Log every classification/extraction attempt with model name and outcome
 - Capture confidence scores from local model
@@ -575,7 +577,7 @@ pub enum EscalationDecision {
 
 **Policy storage (new database table):**
 ```sql
-CREATE TABLE superloom_inference_escalation_policy (
+CREATE TABLE crucible_inference_escalation_policy (
   namespace TEXT,
   task_type TEXT CHECK (task_type IN ('classification', 'extraction')),
   escalation_threshold_confidence FLOAT,
@@ -607,7 +609,7 @@ Ensure embeddings remain local-only:
 - Embeddings via Ollama's nomic-embed-text (or similar local model)
 - Used for cosine similarity search in retrieval
 
-**Super Loom requirement:**
+**Project Crucible requirement:**
 - No embedding content ever crosses to frontier model
 - Document this as an immutable invariant (not changeable per policy)
 - Test: verify embedding route is always local, audit logs confirm
@@ -648,12 +650,12 @@ Ensure embeddings remain local-only:
 
 #### 5.1 Namespace & Role Class Declaration CLI
 
-Create `superloom-cli` (Rust binary or Python wrapper):
+Create `crucible-cli` (Rust binary, part of the workspace):
 
 **CLI commands:**
 
 ```bash
-superloom-cli namespace declare \
+crucible-cli namespace declare \
   --namespace production_incidents \
   --sensitivity HIGH \
   --reason "Contains customer incident details" \
@@ -662,7 +664,7 @@ superloom-cli namespace declare \
   --confidence-semantic 0.65 \
   --confidence-procedural 0.40
 
-superloom-cli role-class declare \
+crucible-cli role-class declare \
   --role-class incident_responder \
   --pack core \
   --description "On-call responder with access to raw incidents" \
@@ -691,7 +693,7 @@ superloom-cli role-class declare \
 
 #### 5.2 Dashboard Views (Minimal Web UI)
 
-Create `superloom-dashboard` (React + Vite, reusing Loom patterns):
+Create `crucible-dashboard` (React + Vite, reusing Loom patterns):
 
 **Views to implement:**
 
@@ -727,7 +729,7 @@ Create `superloom-dashboard` (React + Vite, reusing Loom patterns):
 
 **Technical approach:**
 - Reuse Loom's dashboard stack (React, Vite, TypeScript)
-- API endpoints feed data from `superloom_audit_log` and related tables
+- API endpoints feed data from `crucible_audit_log` and related tables
 - No real-time SSE yet (Phase 1 can do this; not critical for v1)
 - Static file serving via caddy
 
@@ -791,12 +793,12 @@ GET /dashboard/inference-policies
 ## Rust Codebase Module Structure
 
 ```
-superloom-engine/
+crucible-engine/
 ├── Cargo.toml                    (add casbin, governor crates)
 ├── migrations/
-│   ├── 001_superloom_principal_trust.sql
-│   ├── 002_superloom_namespaces.sql
-│   ├── 003_superloom_role_classes.sql
+│   ├── 001_crucible_principal_trust.sql
+│   ├── 002_crucible_namespaces.sql
+│   ├── 003_crucible_role_classes.sql
 │   ├── 004_episodes_principal_fields.sql
 │   ├── 005_rls_policies.sql
 │   └── 006_audit_enhancements.sql
@@ -961,9 +963,9 @@ governor = "0.10"           # Rate limiting for per-principal request shaping
 ## Deferred Capabilities (Not in v1)
 
 Per spec, explicitly deferred to later phases:
-1. **CRG integration** — Super Loom produces signals (receipts), CRG produces routing decisions
+1. **CRG integration** — Project Crucible produces signals (receipts), CRG produces routing decisions
 2. **Cross-namespace synthesis** — Intentionally hard in v1; revisit after gate usage patterns emerge
-3. **IAM integration** — Identity verification belongs to infrastructure outside Super Loom
+3. **IAM integration** — Identity verification belongs to infrastructure outside Project Crucible
 4. **Variance monitoring** — Gate decision anomaly detection (adapted from CRG's variance mechanics)
 5. **Multi-region deployment** — v1 targets single deployment per organization
 
@@ -971,9 +973,148 @@ These are designed as future extensions, not as gaps to be filled in v1.
 
 ---
 
+## Phase 0: Pre-Phase Checklist
+
+Before Phase 1 begins writing schema, complete the following scaffolding:
+
+- [ ] Scaffold the Rust workspace (`crucible-engine/Cargo.toml`, `src/main.rs`, `src/lib.rs`)
+- [ ] Set up CI pipeline (GitHub Actions or equivalent): build, clippy, test
+- [ ] Define the migration runner (sqlx-cli or refinery) and verify it runs against a local Postgres
+- [ ] Establish the integration test harness: Docker Compose for test database, test fixtures
+- [ ] Create the project directory structure matching the module layout in this plan
+- [ ] Pin initial Cargo dependencies with exact versions
+- [ ] Set up `tracing` subscriber and basic structured logging
+- [ ] Verify Ollama is accessible from the engine container
+
+This phase has no gating milestone — it is simply the foundation that makes Phase 1 productive from day one.
+
+---
+
+## Error Recovery & Partial Failure Modes
+
+The happy-path phases above do not address what happens when components fail mid-operation. This section specifies recovery behavior.
+
+### Trust Recalculation Job Crash Mid-Sweep
+
+- The recalculation task must be **idempotent**: re-running it produces the same result as running it once.
+- Track progress via a `last_processed_principal_id` cursor in a `crucible_job_state` table.
+- On restart, resume from the cursor rather than reprocessing all principals.
+- If a sweep crashes, the next scheduled run picks up where it left off. No principal is left in a partially-updated state because tier updates are written in a single transaction per principal.
+
+### Gate Evaluation Timeout
+
+- The gate targets <1ms, but if the database is slow (connection pool exhaustion, disk pressure), the gate must not block indefinitely.
+- Set a hard timeout of 50ms on the gate database query. If exceeded, **default to reject** (fail-closed, not fail-open).
+- Log the timeout as a critical operational alert. A sustained pattern of gate timeouts indicates a database health issue, not a gate logic issue.
+
+### Agent Observation Passes Ingestion but Fails Extraction
+
+- If extraction fails (LLM unavailable, malformed content, entity resolution error), the episode remains in the database with `processed = false`.
+- The offline pipeline retries unprocessed episodes on its next sweep (existing Loom pattern).
+- After 3 failed extraction attempts, mark the episode as `extraction_failed` and log for manual review.
+- A failed extraction does **not** affect the issuing principal's trust tier — trust is only calibrated on successfully extracted and corroborated/contradicted facts.
+
+### Corroboration Detection Ambiguity
+
+- If the system cannot determine whether an observation corroborates or contradicts an existing fact (entity resolution is uncertain, predicate match is fuzzy), it should **skip the trust update** rather than guess.
+- Log the ambiguous case for later review. False corroboration (inflating trust) is worse than missed corroboration (leaving trust unchanged).
+
+---
+
+## Additional Implementation Guidance
+
+### Threshold Matrix as Configuration File
+
+The hardcoded threshold matrix (Phase 1.2) should be a TOML configuration file from day one rather than a Rust source file:
+
+```toml
+# config/gate_thresholds.toml
+
+[high.unverified]
+outcome = "reject"
+
+[high.corroborated]
+depth = "semantic"
+
+[high.established]
+depth = "episodic"
+
+[medium.unverified]
+depth = "procedural"
+
+[medium.corroborated]
+depth = "semantic"
+
+[medium.established]
+depth = "episodic"
+
+[low.unverified]
+depth = "procedural"
+
+[low.corroborated]
+depth = "episodic"
+
+[low.established]
+depth = "episodic"
+```
+
+This is still "hardcoded" in the sense that it is not database-driven or dynamically reloaded, but it is editable without recompilation. Load at startup, fail hard if missing or malformed.
+
+### Casbin Dependency: Defer
+
+Remove `casbin` from the initial Cargo dependency list. The gate is a 3x3 matrix lookup — a match statement, not a policy engine. Casbin adds RBAC/ABAC abstraction that is not justified by current complexity. If policy complexity materializes after Phase 5, evaluate casbin (or opa/cedar) at that point. For now, the TOML config + match statement is simpler to audit and verify.
+
+### Rate Limiting Placement (governor)
+
+The `governor` crate is appropriate, but the threat model needs specificity:
+
+- **Placement:** Per-principal rate limiting, evaluated *after* principal identity extraction but *before* gate evaluation.
+- **What it protects against:** A single principal (identified by `principal_id`) overwhelming the gate and downstream pipeline with volume. This is a resource-exhaustion defense, not a security boundary.
+- **What it does NOT protect against:** Identity spoofing (multiple agents claiming the same `principal_id`). That is an IAM-layer concern, explicitly out of scope.
+- **Default limit:** 100 requests/minute per principal, configurable per namespace. Orchestrators may have higher limits than individual agents.
+
+### Migration Naming Convention
+
+Use timestamp-prefixed names to avoid ordering conflicts as migrations accumulate across phases:
+
+```
+20250624_001_crucible_principal_trust.sql
+20250624_002_crucible_namespaces.sql
+20250624_003_crucible_role_classes.sql
+20250625_004_episodes_principal_fields.sql
+20250625_005_rls_policies.sql
+20250625_006_audit_enhancements.sql
+```
+
+This prevents conflicts when later phases add migrations between existing ones.
+
+### Per-Fact Corroboration: Materialized View Strategy
+
+The `crucible_fact_corroboration` table (Phase 2.3) risks write amplification at scale if updated on every ingestion event. Preferred approach:
+
+- Implement as a **materialized view** refreshed on the trust recalculation schedule (every 6 hours by default).
+- The ranking pipeline queries the materialized view (fast reads, no per-ingestion writes).
+- For the confidence receipt, use the materialized data (6-hour staleness is acceptable — trust changes are gradual by design).
+- If real-time corroboration data is needed for a specific use case, add a targeted query at that point rather than maintaining a live summary table.
+
+### Agent Callers and `declared_task`
+
+The spec's gate inputs include `declared_task` for classification, but agent callers populate this differently than human callers:
+
+- **Human callers:** `declared_task` is inferred from conversational text by the classification pipeline (existing Loom behavior).
+- **Agent/orchestrator callers:** `declared_task` is populated directly in the `caller_context` JSON body field. Agents know what task they are performing; they do not need inference.
+- **Validation:** If `principal_type` is `agent` or `orchestrator` and `declared_task` is empty, reject at the gate (agents must declare intent explicitly).
+
+### Reference Files Are Read-Only Context
+
+The file paths listed in "Critical Files for Implementation Reference" point to the **Loom v3 codebase** (`/Users/jason/Projects/project-loom/`). These are reference material for understanding patterns and conventions. Project Crucible does not import, link, or share code with Loom. Patterns are re-implemented, not copied as dependencies.
+
+---
+
 ## Summary: 5-Phase Roadmap
 
 ```
+Week 0-1:   Phase 0  → Workspace Scaffolding (CI, test harness, migration runner)
 Week 1-3:   Phase 1  → Schema + Gate Skeleton
 Week 4-7:   Phase 2  → Confidence Receipt + Online Pipeline [GATING: Gate must filter]
 Week 8-11:  Phase 3  → Agent Observation + Trust Calibration
@@ -981,7 +1122,7 @@ Week 12-14: Phase 4  → Inference Routing [GATING: No raw content to frontier]
 Week 15-18: Phase 5  → Declaration Tooling + Dashboard [SHIP v1]
 ```
 
-**Total estimate:** 18 weeks (~4.5 months) for a team of 1 full-time engineer.
+**Total estimate:** 22-24 weeks (~5.5-6 months) for a team of 1 full-time engineer. The original 18-week estimate underweights Phase 3 complexity (entity resolution for corroboration detection) and Phase 5 frontend work. Consider scoping Phase 5 to CLI-only for v1 and deferring the React dashboard to reduce to ~20 weeks.
 
 ---
 

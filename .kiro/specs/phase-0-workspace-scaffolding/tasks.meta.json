@@ -1,0 +1,247 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Complete the existing toolchain and Cargo dependency baseline": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120985734
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120997703
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121374055
+      },
+      {
+        "executionId": "f03649b8-6742-42c6-8a87-c7a70e3e8e85",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787147202654
+      }
+    ],
+    "1.2 Implement and test exact dependency-policy validation": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120985809
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121395843
+      }
+    ],
+    "2.1 Implement the engine tracing subsystem": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120985884
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121404722
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121793756
+      }
+    ],
+    "2.2 Implement the engine health interface": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120985918
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121410040
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121798631
+      }
+    ],
+    "2.3 Implement typed Ollama connectivity validation": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120985949
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121414335
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121807322
+      }
+    ],
+    "2.4 Wire the engine library and executable targets": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120985973
+      }
+    ],
+    "2.5 Implement the CLI executable and tracing startup contract": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986002
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121419626
+      },
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787121814062
+      }
+    ],
+    "2.6 Add targeted Rust tests for tracing, health, and Ollama behavior": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986046
+      }
+    ],
+    "3. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986070
+      }
+    ],
+    "4.1 Create the PostgreSQL 16 pgvector and pgAudit image": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986134
+      }
+    ],
+    "4.2 Create Caddy proxy configuration and its probe-capable image": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986160
+      }
+    ],
+    "4.3 Create reversible extension migrations and deterministic fixtures": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986187
+      }
+    ],
+    "4.4 Implement the pinned SQLx migration workflow": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986214
+      }
+    ],
+    "4.5 Add fixture-backed database integration tests": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986243
+      }
+    ],
+    "4.6 Create the reproducible engine runtime image": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986272
+      }
+    ],
+    "5.1 Create canonical development and isolated-test Compose configurations": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986298
+      }
+    ],
+    "5.2 Implement rendered-configuration and full-stack smoke validation": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986324
+      }
+    ],
+    "5.3 Implement the isolated integration-test command": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986352
+      }
+    ],
+    "5.4 Add automated isolation, cleanup, and persistence checks": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986376
+      }
+    ],
+    "6. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986402
+      }
+    ],
+    "7.1 Implement the aggregate Phase 0 validation entry point": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986466
+      }
+    ],
+    "7.2 Create the GitHub Actions Phase 0 quality pipeline": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986493
+      }
+    ],
+    "8.1 Validate the Rust workspace and pure behavior gates": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986521
+      }
+    ],
+    "8.2 Validate migration and isolated integration behavior": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986547
+      }
+    ],
+    "8.3 Validate complete service topology and connectivity smoke behavior": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986570
+      }
+    ],
+    "9.1 Execute the complete non-interactive validation suite and resolve failures": [
+      {
+        "executionId": "787c4868-dc77-405b-b2bd-ac31e6e74fbb",
+        "chatSessionId": "sess_024dc206-3c99-471e-966c-10bb8dbe55ab",
+        "timestamp": 1787120986597
+      }
+    ]
+  }
+}

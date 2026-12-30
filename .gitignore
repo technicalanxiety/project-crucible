@@ -1,0 +1,63 @@
+# Rust build output
+/target/
+**/target/
+
+# Environment files and local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# IDE and editor-local files
+.idea/
+.vscode/
+*.code-workspace
+*.iml
+*.swp
+*.swo
+*~
+
+# Operating-system metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+# Logs, coverage, and test reports
+*.log
+logs/
+coverage/
+*.profraw
+*.profdata
+junit.xml
+test-results/
+
+# Temporary and local cache files
+.tmp/
+tmp/
+temp/
+.cache/
+*.tmp
+*.temp
+
+# Local Docker Compose overrides and generated artifacts
+compose.override.yml
+compose.override.yaml
+compose.local.yml
+compose.local.yaml
+docker-compose.override.yml
+docker-compose.override.yaml
+.docker/
+.compose/
+
+# Local database and test artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+.test-artifacts/

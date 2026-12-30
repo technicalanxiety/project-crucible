@@ -1,4 +1,4 @@
-# Super Loom
+# Project Crucible
 ## A Multi-Principal Memory Infrastructure for Agent, Orchestrator, and Human Operation
 ### Confidence-Gated · Provenance-Calibrated · Signal-Only at the Trust Boundary
 
@@ -6,31 +6,31 @@
 
 ## What This Document Is
 
-This is the implementation specification for Super Loom. It is a standalone system, not a fork, branch, or configuration mode of Project Loom. It shares lineage with Loom's memory taxonomy and pipeline architecture but diverges deliberately at the points where Loom's personal, single-tenant, human-trust-anchored design assumptions stop holding.
+This is the implementation specification for Project Crucible. It is a standalone system, not a fork, branch, or configuration mode of Project Loom. It shares lineage with Loom's memory taxonomy and pipeline architecture but diverges deliberately at the points where Loom's personal, single-tenant, human-trust-anchored design assumptions stop holding.
 
-**Super Loom and Loom will never merge.** Where a concept is inherited from Loom, it is restated here in full, not referenced, because every inherited concept must be re-justified against Super Loom's actual constraints rather than assumed to transfer.
+**Project Crucible and Loom will never merge.** Where a concept is inherited from Loom, it is restated here in full, not referenced, because every inherited concept must be re-justified against Project Crucible's actual constraints rather than assumed to transfer.
 
 The central principle:
 
-> **Loom assumed a human in the loop who could compensate for imprecise retrieval. Super Loom cannot make that assumption, because its principals include software that cannot supplement a compiled context package with judgment. Every architectural difference from Loom follows from this one fact.**
+> **Loom assumed a human in the loop who could compensate for imprecise retrieval. Project Crucible cannot make that assumption, because its principals include software that cannot supplement a compiled context package with judgment. Every architectural difference from Loom follows from this one fact.**
 
 ---
 
-## What Super Loom Is Not
+## What Project Crucible Is Not
 
 Stated up front because the boundary is load-bearing and gets eroded by drift if left implicit.
 
-Super Loom is not a routing or action-authorization system. It does not decide whether a unit of agent work ships without human review. That decision belongs to Confidence Routing Gates (CRG), a separate system governed by Confidence Engineering. Super Loom's only output to that decision is a signal: a structured confidence receipt describing what was compiled and how much it can be trusted. **Super Loom produces signals. It never produces routing decisions.** If a future integration need ever pressures this boundary, the answer is a cleaner interface contract between Super Loom and CRG, not a routing function grown inside Super Loom.
+Project Crucible is not a routing or action-authorization system. It does not decide whether a unit of agent work ships without human review. That decision belongs to Confidence Routing Gates (CRG), a separate system governed by Confidence Engineering. Project Crucible's only output to that decision is a signal: a structured confidence receipt describing what was compiled and how much it can be trusted. **Project Crucible produces signals. It never produces routing decisions.** If a future integration need ever pressures this boundary, the answer is a cleaner interface contract between Project Crucible and CRG, not a routing function grown inside Project Crucible.
 
-Super Loom is not an identity or access management system. It does not authenticate principals, issue credentials, or maintain a registry of who is allowed to claim a given identity. It accepts identity claims at face value and builds empirical trust in those claims over time through provenance, exactly as it does for every other kind of evidence in the system.
+Project Crucible is not an identity or access management system. It does not authenticate principals, issue credentials, or maintain a registry of who is allowed to claim a given identity. It accepts identity claims at face value and builds empirical trust in those claims over time through provenance, exactly as it does for every other kind of evidence in the system.
 
-Super Loom is not a classifier of sensitivity or risk. It does not infer how sensitive a namespace is by reading its contents. Sensitivity is declared by whoever defines the namespace's governing skill or solutioning artifact, and Super Loom only consumes that declaration.
+Project Crucible is not a classifier of sensitivity or risk. It does not infer how sensitive a namespace is by reading its contents. Sensitivity is declared by whoever defines the namespace's governing skill or solutioning artifact, and Project Crucible only consumes that declaration.
 
 ---
 
 ## Technology Stack
 
-Super Loom forks Loom's stack choices because the underlying engineering rationale (compile-time SQL safety, true concurrency, single system of record, local-first inference) holds independently of who the caller is. The stack is restated, not assumed, because a future divergence here should be a deliberate decision, not an accident of copy-paste.
+Project Crucible forks Loom's stack choices because the underlying engineering rationale (compile-time SQL safety, true concurrency, single system of record, local-first inference) holds independently of who the caller is. The stack is restated, not assumed, because a future divergence here should be a deliberate decision, not an accident of copy-paste.
 
 ### Application Platform
 
@@ -40,7 +40,7 @@ Super Loom forks Loom's stack choices because the underlying engineering rationa
 | **Dashboard UI** | TypeScript + React (Vite) | Operational visibility for Decision Authority and solutioning teams, not for agents. Agents never consume the dashboard; it exists for the humans governing the system. |
 | **Database** | PostgreSQL 16 + pgvector + pgAudit | Single system of record, identical to Loom. Row-level security (RLS) is used for tenant and namespace boundary enforcement, a requirement Loom never had because Loom has no multi-principal isolation problem. |
 | **LLM Inference** | Ollama (local), frontier fallback under explicit policy | Local inference is default for cost, latency, and data locality. Frontier fallback is a routed escalation, never a default path, and operates only on the compiled context package, never on raw episodic content. See Section on Inference Routing. |
-| **Bootstrap / Declaration Tooling** | Python | Run-once transformation and declaration-artifact tooling, same role as Loom's bootstrap scripts. |
+| **Bootstrap / Declaration Tooling** | Rust (crucible-cli) | Run-once transformation and declaration-artifact tooling, same role as Loom's bootstrap scripts. Single language across the project simplifies build and deployment. |
 | **Build Tooling** | Claude Code | Implementation. No Kiro dependency assumed; not load-bearing to this spec. |
 
 ### Key Rust Crates
@@ -56,7 +56,7 @@ Identical core set to Loom (`axum`, `tokio`, `sqlx`, `pgvector`, `serde`/`serde_
 
 ```
 Docker Compose (or equivalent orchestration, see note below)
-├── superloom-engine (Rust binary)
+├── crucible-engine (Rust binary)
 │   ├── MCP endpoint (:8080/mcp)
 │   ├── REST endpoint (:8080/api)
 │   ├── Dashboard API (:8080/dashboard)
@@ -64,7 +64,7 @@ Docker Compose (or equivalent orchestration, see note below)
 │   ├── Background worker (tokio spawned tasks)
 │   └── Scheduled tasks (decay sweep, dormancy check, snapshot)
 │
-├── superloom-dashboard (Vite + React, static files)
+├── crucible-dashboard (Vite + React, static files)
 │   ├── Pipeline health
 │   ├── Gate decision log / audit trail viewer
 │   ├── Namespace registry browser (sensitivity, ownership, declared scope)
@@ -74,14 +74,14 @@ Docker Compose (or equivalent orchestration, see note below)
 │
 ├── postgres (PostgreSQL 16)
 │   ├── pgvector, pgAudit, row-level security policies
-│   └── superloom_* tables
+│   └── crucible_* tables
 │
 ├── ollama (local LLM inference)
 │
 └── caddy (reverse proxy + TLS + static file serving)
 ```
 
-**Deployment note:** Unlike Loom, Super Loom's deployment target is not assumed to be a single self-hosted machine. Docker Compose is the default for development and small-scale operation. Production deployment into a customer-controlled VPC or on-prem environment is the expected enterprise path; this spec does not assume SaaS hosting by a third party, consistent with the data-sovereignty premise carried over from the original framing of this project ("your data is your own").
+**Deployment note:** Unlike Loom, Project Crucible's deployment target is not assumed to be a single self-hosted machine. Docker Compose is the default for development and small-scale operation. Production deployment into a customer-controlled VPC or on-prem environment is the expected enterprise path; this spec does not assume SaaS hosting by a third party, consistent with the data-sovereignty premise carried over from the original framing of this project ("your data is your own").
 
 ---
 
@@ -90,12 +90,12 @@ Docker Compose (or equivalent orchestration, see note below)
 | Ships | Does Not Ship |
 |-------|--------------|
 | PostgreSQL schema: episodes, entities, facts, predicates, role classes, namespaces with declared sensitivity, principal trust ledger | Cross-namespace synthesis beyond the confidence-gated read path defined in Stage 0 |
-| Stage 0 Confidence Gate (identity class, task confidence, compilation depth, namespace sensitivity) | A second, competing routing/action-authorization system (this is CRG's job, not Super Loom's) |
-| Three principal types as first-class callers: human, orchestrator, agent | Agent identity verification or credentialing (explicitly out of scope, owned by infrastructure outside Super Loom) |
+| Stage 0 Confidence Gate (identity class, task confidence, compilation depth, namespace sensitivity) | A second, competing routing/action-authorization system (this is CRG's job, not Project Crucible's) |
+| Three principal types as first-class callers: human, orchestrator, agent | Agent identity verification or credentialing (explicitly out of scope, owned by infrastructure outside Project Crucible) |
 | Three ingestion modes inherited from Loom (user-authored seed, vendor import, live capture) plus a fourth: agent observation | LLM reconstruction as an ingestion path (inherited prohibition from Loom, holds without exception) |
 | Confidence receipt as a structured output on every `loom_think` call | A single-float confidence score (explicitly rejected, see Confidence Receipt section) |
 | Role-class registry, pack-governed, sibling to predicate registry | Derived/inferred namespace sensitivity (explicitly rejected, sensitivity is always declared) |
-| Principal trust ledger with empirical, evidence-based calibration per `principal_id` | A registry of verified agent identities (this is IAM's job, not Super Loom's) |
+| Principal trust ledger with empirical, evidence-based calibration per `principal_id` | A registry of verified agent identities (this is IAM's job, not Project Crucible's) |
 | Frontier inference routing with data-boundary enforcement at the compiled-package level | Raw episodic content ever crossing to a frontier model |
 | MCP interface (`loom_think`, `loom_learn`, `loom_recall`) extended with `caller_context` | A routing decision returned from any of these calls; they return compiled context and a confidence receipt, nothing else |
 | Declaration artifacts for namespace and role-class creation | Informal, undocumented namespace creation |
@@ -108,11 +108,11 @@ Docker Compose (or equivalent orchestration, see note below)
 
 Identical premise to Loom: PostgreSQL is the single system of record, no second database, no external vector store, no graph database. Graph traversal via recursive CTEs, embeddings via pgvector, audit via pgAudit.
 
-**Divergence from Loom:** Row-level security is mandatory, not optional, and is enforced at the namespace and principal level. Loom never needed this because Loom has exactly one trust anchor: the person running it. Super Loom has many principals whose access to a namespace must be enforced at the database layer, not just the application layer, because application-layer-only enforcement has a long history of privilege escalation failures and a multi-principal system is exactly the context where that history repeats.
+**Divergence from Loom:** Row-level security is mandatory, not optional, and is enforced at the namespace and principal level. Loom never needed this because Loom has exactly one trust anchor: the person running it. Project Crucible has many principals whose access to a namespace must be enforced at the database layer, not just the application layer, because application-layer-only enforcement has a long history of privilege escalation failures and a multi-principal system is exactly the context where that history repeats.
 
 ### Three Pipelines (Loom Had Two)
 
-Super Loom adds a pipeline stage Loom never needed: the gate evaluation, which runs before the online pipeline's classification step and is itself fed by the same offline trust-calibration process that updates the principal trust ledger.
+Project Crucible adds a pipeline stage Loom never needed: the gate evaluation, which runs before the online pipeline's classification step and is itself fed by the same offline trust-calibration process that updates the principal trust ledger.
 
 **Stage 0: Gate Evaluation** (runs before the online pipeline, on every request):
 1. Parse `caller_context`: `principal_type`, `principal_id`, `role_class`, `declared_task`
@@ -150,19 +150,19 @@ Super Loom adds a pipeline stage Loom never needed: the gate evaluation, which r
 
 ### Why This Exists and Where the Boundary Sits
 
-Loom never needed a pre-retrieval gate because Loom has one principal: the person who installed it. That person is the implicit trust anchor for every query. Super Loom replaces that implicit anchor with an explicit evaluation, because a namespace shared across human, orchestrator, and agent callers has no single party whose presence vouches for the request.
+Loom never needed a pre-retrieval gate because Loom has one principal: the person who installed it. That person is the implicit trust anchor for every query. Project Crucible replaces that implicit anchor with an explicit evaluation, because a namespace shared across human, orchestrator, and agent callers has no single party whose presence vouches for the request.
 
-**The gate decides whether and how deeply to compile. It does not decide whether the compiled output may be acted upon.** That second decision, gating action rather than gating access to memory, belongs to CRG. A request that passes Stage 0 and receives a fully compiled context package with a low confidence receipt has still only received memory. What happens next, whether an agent acts on it autonomously or routes to human review, is CRG's evaluation, fed in part by the receipt Super Loom produced, but decided elsewhere.
+**The gate decides whether and how deeply to compile. It does not decide whether the compiled output may be acted upon.** That second decision, gating action rather than gating access to memory, belongs to CRG. A request that passes Stage 0 and receives a fully compiled context package with a low confidence receipt has still only received memory. What happens next, whether an agent acts on it autonomously or routes to human review, is CRG's evaluation, fed in part by the receipt Project Crucible produced, but decided elsewhere.
 
 ### Gate Inputs
 
 | Field | Source | Purpose |
 |---|---|---|
 | `principal_type` | `caller_context` | human / orchestrator / agent. Drives default confidence floor and output format. |
-| `principal_id` | `caller_context` | Opaque, stable identifier. Never verified by Super Loom. Used to look up accumulated trust in the ledger. |
+| `principal_id` | `caller_context` | Opaque, stable identifier. Never verified by Project Crucible. Used to look up accumulated trust in the ledger. |
 | `role_class` | `caller_context` | Validated against the pack-governed role-class registry for the target namespace. |
 | `declared_task` | `caller_context` | Consumed by the same classification mechanism Loom already uses for human queries; for software callers, this field is populated directly rather than inferred from conversational text. |
-| `namespace.sensitivity_class` | Namespace registry, declared at creation | Set by whoever defines the namespace's governing skill or solutioning artifact. Never inferred by Super Loom. |
+| `namespace.sensitivity_class` | Namespace registry, declared at creation | Set by whoever defines the namespace's governing skill or solutioning artifact. Never inferred by Project Crucible. |
 | `namespace.min_confidence_threshold[depth]` | Namespace registry, declared at creation | A threshold per compilation depth (episodic / semantic / procedural), since episodic access is higher trust than semantic, which is higher trust than procedural. |
 | `requested_depth` | Derived from the query and `declared_task` | What tier of memory the request is asking to read. |
 
@@ -174,11 +174,11 @@ Loom never needed a pre-retrieval gate because Loom has one principal: the perso
 
 This is the resolution of the identity question worked through at length before this document existed, restated here as binding spec language rather than left as conversational consensus:
 
-Super Loom never verifies that a `principal_id` is who it claims to be. That verification, if it happens at all, happens in infrastructure outside Super Loom, an orchestration layer, an IAM system, a credential broker. Super Loom's only obligation is to **never let an unverified claim borrow more trust than it has earned**.
+Project Crucible never verifies that a `principal_id` is who it claims to be. That verification, if it happens at all, happens in infrastructure outside Project Crucible, an orchestration layer, an IAM system, a credential broker. Project Crucible's only obligation is to **never let an unverified claim borrow more trust than it has earned**.
 
 Mechanically: the first time a `principal_id` is seen, its observations and its declared tasks are treated at the lowest trust tier, identical treatment to an unverified vendor import. As that `principal_id` accumulates observations that get corroborated by independent sources, other principals' observations, human confirmation, semantic facts derived from multiple episodes, its trust tier rises. Trust never rises from self-consistency alone; a principal that only ever corroborates itself does not earn trust, because that is indistinguishable from a principal fabricating a consistent but false narrative. Trust rises only from independent corroboration.
 
-`principal_id` collision or spoofing, where infrastructure outside Super Loom allows two distinct actual agents to share one identifier, is explicitly named as a caller-side integrity requirement. Super Loom cannot detect this and does not attempt to. The trust ledger will silently merge their histories, and that is a documented limitation, not a hidden one.
+`principal_id` collision or spoofing, where infrastructure outside Project Crucible allows two distinct actual agents to share one identifier, is explicitly named as a caller-side integrity requirement. Project Crucible cannot detect this and does not attempt to. The trust ledger will silently merge their histories, and that is a documented limitation, not a hidden one.
 
 ---
 
@@ -189,7 +189,7 @@ Restated from Loom in full where inherited, with every addition marked.
 ### Episodes (Inherited, Two Fields Added)
 
 ```sql
-CREATE TABLE superloom_episodes (
+CREATE TABLE crucible_episodes (
   -- CANONICAL (identical to Loom)
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   source          TEXT NOT NULL,
@@ -233,7 +233,7 @@ CREATE TABLE superloom_episodes (
 ### Principal Trust Ledger (New, No Loom Analog)
 
 ```sql
-CREATE TABLE superloom_principal_trust (
+CREATE TABLE crucible_principal_trust (
   principal_id          TEXT PRIMARY KEY,
   principal_type        TEXT NOT NULL CHECK (principal_type IN ('human', 'orchestrator', 'agent')),
   first_seen_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -246,17 +246,17 @@ CREATE TABLE superloom_principal_trust (
   last_recalculated_at   TIMESTAMPTZ DEFAULT now()
 );
 
-CREATE INDEX idx_principal_trust_tier ON superloom_principal_trust (trust_tier);
+CREATE INDEX idx_principal_trust_tier ON crucible_principal_trust (trust_tier);
 ```
 
 Trust tier recalculation is a scheduled offline task, not a synchronous part of the online pipeline. A principal's tier at query time reflects its state as of the last sweep, not a live recompute, for the same latency-predictability reason Loom keeps its offline pipeline asynchronous.
 
 ### Namespaces (New as an Explicit Table; Implicit in Loom)
 
-Loom treats namespace as a string field scattered across other tables. Super Loom requires namespace to be a first-class entity with declared properties, because sensitivity and confidence thresholds must live somewhere durable and auditable.
+Loom treats namespace as a string field scattered across other tables. Project Crucible requires namespace to be a first-class entity with declared properties, because sensitivity and confidence thresholds must live somewhere durable and auditable.
 
 ```sql
-CREATE TABLE superloom_namespaces (
+CREATE TABLE crucible_namespaces (
   namespace                  TEXT PRIMARY KEY,
   sensitivity_class           TEXT NOT NULL,        -- declared, not inferred; vocabulary owned by governing pack
   min_confidence_episodic     FLOAT NOT NULL,
@@ -265,7 +265,7 @@ CREATE TABLE superloom_namespaces (
   declared_by                  TEXT NOT NULL,         -- identity of the human or process declaring this namespace
   declared_at                   TIMESTAMPTZ NOT NULL DEFAULT now(),
   declaration_artifact          JSONB NOT NULL,        -- full declaration record, see Declaration Artifacts section
-  governing_pack                TEXT REFERENCES superloom_predicate_packs(pack)
+  governing_pack                TEXT REFERENCES crucible_predicate_packs(pack)
 );
 ```
 
@@ -274,9 +274,9 @@ CREATE TABLE superloom_namespaces (
 This corrects an earlier informal proposal to overload the predicate table. Role classes are principal classifications, not relationships between entities, and require their own table sharing the same pack-governance parent.
 
 ```sql
-CREATE TABLE superloom_role_classes (
+CREATE TABLE crucible_role_classes (
   role_class               TEXT PRIMARY KEY,
-  pack                      TEXT NOT NULL REFERENCES superloom_predicate_packs(pack),
+  pack                      TEXT NOT NULL REFERENCES crucible_predicate_packs(pack),
   description               TEXT,
   default_min_trust_tier    TEXT NOT NULL DEFAULT 'corroborated',
   created_at                 TIMESTAMPTZ DEFAULT now()
@@ -285,7 +285,7 @@ CREATE TABLE superloom_role_classes (
 
 ### Predicates, Predicate Packs, Entities, Facts
 
-Inherited from Loom without structural change. Restated in the full implementation document but not duplicated here since no divergence exists; see Loom v3 spec Schema section for the canonical definition, which Super Loom's migration scripts copy directly rather than import as a dependency, consistent with the no-merge, no-shared-crate boundary established for this project.
+Inherited from Loom without structural change. Restated in the full implementation document but not duplicated here since no divergence exists; see Loom v3 spec Schema section for the canonical definition, which Project Crucible's migration scripts copy directly rather than import as a dependency, consistent with the no-merge, no-shared-crate boundary established for this project.
 
 ---
 
@@ -293,7 +293,7 @@ Inherited from Loom without structural change. Restated in the full implementati
 
 ### Why Not a Single Float
 
-A single float collapses several independent kinds of uncertainty into one number, and the action-class gate downstream (CRG, not Super Loom) needs to know which dimension is weak in order to decide what to do about it. "Confidence is low because corroboration is thin" and "confidence is low because the namespace itself is barely past cold start" require different responses, and a single number cannot distinguish them.
+A single float collapses several independent kinds of uncertainty into one number, and the action-class gate downstream (CRG, not Project Crucible) needs to know which dimension is weak in order to decide what to do about it. "Confidence is low because corroboration is thin" and "confidence is low because the namespace itself is barely past cold start" require different responses, and a single number cannot distinguish them.
 
 ### Receipt Structure
 
@@ -320,7 +320,7 @@ Returned as a structured object alongside the compiled context package on every 
 }
 ```
 
-Every fact in the package carries its own corroboration data. The package as a whole carries the gate's decision and the namespace context that decision was evaluated against. **This receipt is the only artifact Super Loom hands to a downstream routing decision.** It is evidence, not a verdict.
+Every fact in the package carries its own corroboration data. The package as a whole carries the gate's decision and the namespace context that decision was evaluated against. **This receipt is the only artifact Project Crucible hands to a downstream routing decision.** It is evidence, not a verdict.
 
 ---
 
@@ -349,7 +349,7 @@ Structured output from an agent operating in the environment: tool call results,
 
 Local inference via Ollama is the default path for every classification, extraction, and compilation operation. Frontier model escalation is a routed exception, evaluated under explicit policy, never a default.
 
-**What may cross the boundary to a frontier model:** the compiled context package, after Stage 0 and the online pipeline have already run, after sensitivity-aware depth narrowing has already been applied. This package has already been filtered through Super Loom's provenance and confidence system before it is eligible to leave the local boundary.
+**What may cross the boundary to a frontier model:** the compiled context package, after Stage 0 and the online pipeline have already run, after sensitivity-aware depth narrowing has already been applied. This package has already been filtered through Project Crucible's provenance and confidence system before it is eligible to leave the local boundary.
 
 **What may never cross the boundary:** raw episodic content. An episode's `content` field, however sensitive its namespace, is local-inference-only. If a task genuinely requires frontier-level reasoning over episodic detail, the policy decision is to deny the escalation and route to mandatory human review, not to relax the boundary.
 
@@ -367,7 +367,7 @@ Every namespace and role-class creation event produces a structured, reviewable 
 
 ### Namespace Declaration Record
 
-- **Sensitivity class** and the stated reasoning for that classification (declared by the namespace's governing skill or solutioning process, never inferred by Super Loom)
+- **Sensitivity class** and the stated reasoning for that classification (declared by the namespace's governing skill or solutioning process, never inferred by Project Crucible)
 - **Confidence floor per depth** (episodic, semantic, procedural) and the stated reasoning for each
 - **Governing pack**, if applicable
 - **Declared by** and **declared at**
@@ -385,7 +385,7 @@ These records are read, not on a standing cadence, but when something downstream
 
 ## Observability
 
-All observability data is captured via the `tracing` crate and stored in `superloom_audit_log`, extending Loom's pattern with gate-specific and trust-specific fields.
+All observability data is captured via the `tracing` crate and stored in `crucible_audit_log`, extending Loom's pattern with gate-specific and trust-specific fields.
 
 ### Per-Request (Online, Gate + Pipeline)
 - Stage 0 inputs in full: `principal_type`, `principal_id`, `role_class`, `declared_task`, `requested_depth`
@@ -421,8 +421,8 @@ All observability data is captured via the `tracing` crate and stored in `superl
 
 | Capability | Why Deferred | Trigger to Revisit |
 |---|---|---|
-| Direct interoperability contract with CRG | The boundary (Super Loom produces signals, CRG produces routing decisions) is specified; the wire-level integration is not, since CRG itself is still being specified independently | When CRG and Super Loom have a concrete shared deployment to integrate against |
+| Direct interoperability contract with CRG | The boundary (Project Crucible produces signals, CRG produces routing decisions) is specified; the wire-level integration is not, since CRG itself is still being specified independently | When CRG and Project Crucible have a concrete shared deployment to integrate against |
 | Cross-namespace synthesis for high-trust orchestrator principals | Namespace isolation is intentionally hard in v1, mirroring Loom's own caution here | After gate logs show a consistent, justified pattern of orchestrators needing synthesis across namespace boundaries they're otherwise entitled to read |
-| Formal IAM integration pattern (SSO/OIDC claim mapping into `caller_context`) | Out of scope per this project's own stance: identity verification belongs to infrastructure outside Super Loom | When a concrete enterprise deployment defines its actual IAM stack |
-| Variance-style monitoring of gate outcomes (a misconfigured namespace threshold producing inconsistent pass/reject patterns) | Conceptually borrowed from CRG's variance-within-bucket mechanism but not yet adapted to Super Loom's gate; needs its own design pass rather than a hasty transplant | After Phase 2 produces enough gate decision volume to evaluate whether this is needed |
+| Formal IAM integration pattern (SSO/OIDC claim mapping into `caller_context`) | Out of scope per this project's own stance: identity verification belongs to infrastructure outside Project Crucible | When a concrete enterprise deployment defines its actual IAM stack |
+| Variance-style monitoring of gate outcomes (a misconfigured namespace threshold producing inconsistent pass/reject patterns) | Conceptually borrowed from CRG's variance-within-bucket mechanism but not yet adapted to Project Crucible's gate; needs its own design pass rather than a hasty transplant | After Phase 2 produces enough gate decision volume to evaluate whether this is needed |
 | Multi-region or multi-instance deployment | v1 targets a single deployment per organization, consistent with the customer-controlled VPC or on-prem model | If enterprise scale requires geographic distribution |
