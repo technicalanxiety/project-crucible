@@ -1,6 +1,6 @@
 # Phase 3 Plan: Recording and Earned Trust
 
-**Status: approved 2026-12-30, in progress.**
+**Status: complete, 2026-12-30.**
 
 This is the working plan for Phase 3 and the only place its status is tracked. The specification is [README.md](../README.md). Phase 2, which this builds on, is recorded in [phase-2-plan.md](phase-2-plan.md). This plan replaces the Phase 3 section of the [implementation plan](../IMPLEMENTATION_PLAN.md).
 
@@ -22,7 +22,7 @@ This is the working plan for Phase 3 and the only place its status is tracked. T
 | 4 | Calibration: accepting facts | Done |
 | 5 | Earned trust | Done |
 | 6 | Disputes | Done |
-| 7 | Proof and measurements | Built, waiting for CI |
+| 7 | Proof and measurements | Done |
 
 Steps run as before: in order, each ending with its checks passing, this table updated and one commit to `main`.
 
@@ -191,10 +191,33 @@ Extend the acceptance test, again using only the operator commands and the endpo
 - On Linux: the gate's median is still under 1 ms, `crucible_think` still meets its Phase 2 targets, `crucible_learn` has a median under 25 ms, and calibrating 100,000 stated facts from scratch takes under a minute. If a target is missed, stop and review the design.
 - CI passes on GitHub.
 
+**What happened in Step 7.** The table holds, both locally and in CI. Once trusted sources confirm the facts, the ten invented agents earn trust too, because they had stated the same ones. The rules allow this, and "What this can't protect against" now says so.
+
+Upgrading a filled Phase 2 database showed that loading a seed file again could bring back a value that had been replaced, and so reopen a settled dispute. Loading it again now changes nothing.
+
+## Measurements
+
+Taken with `scripts/phase0/measure.sh` in [this GitHub run](https://github.com/technicalanxiety/project-crucible/actions/runs/52825476513) on Ubuntu 24.04: 100,000 facts and 100,000 episodes in 10 namespaces. Each number is the middle of three runs, except calibration, which ran once.
+
+| Measurement | Result | Target |
+|---|---|---|
+| Gate decision with a grant, median | 0.45 ms | under 1 ms |
+| Row-level security, reading 50 episodes | no measurable cost | under 5% |
+| Row-level security, reading 50 facts | no measurable cost | under 5% |
+| `crucible_think` with facts, median | 7.3 ms | under 25 ms |
+| `crucible_think` with facts, 99th percentile | 8.5 ms | under 100 ms |
+| `crucible_think` with episodes, median | 12.2 ms | under 25 ms |
+| `crucible_think` with episodes, 99th percentile | 40 ms | under 100 ms |
+| `crucible_learn` with three facts, median | 2.5 ms | under 25 ms |
+| Calibrating 100,000 stated facts from scratch | 4.5 s | under 60 s |
+| Calibrating them again with nothing new | 0.7 s | |
+
+GitHub's computers vary: single runs of the row-level security comparison ranged from -3.6% to +7.4%, and one run of `crucible_think` with facts had a 99th percentile of 111 ms. Calibration reads a namespace's whole history every time, so its cost grows with the history even when little is new.
+
 ## New downloads
 
-None expected. If a step turns out to need one, it stops and asks first.
+None were needed.
 
 ## Before real use
 
-Two things grow without limit: the audit log, at about 4 KB for each request, and now the records themselves. Both need a retention period, and that depends on what your organization has to keep. This phase measures the growth but doesn't delete anything.
+Two things grow without limit: the audit log, at about 3 to 4 KB for each request, and now the records themselves. A principal's audit entries have to be kept for as long as its records, because calibration uses them to tell which facts it was given. Both need a retention period, and that depends on what your organization has to keep. This phase measures the growth but doesn't delete anything.
