@@ -368,6 +368,7 @@ CREATE TABLE crucible_episodes (
   deletion_reason TEXT,
 
   UNIQUE (namespace, id),
+  UNIQUE (namespace, id, principal_id),
   CHECK (ingestion_mode IN ('user_authored_seed', 'vendor_import')
          OR num_nonnulls(principal_id, principal_type) = 2)
 );
@@ -412,6 +413,7 @@ CREATE TABLE crucible_stated_facts (
   id            UUID PRIMARY KEY,
   namespace     TEXT NOT NULL,
   episode_id    UUID NOT NULL,     -- the record it came with
+  principal_id  TEXT NOT NULL,     -- the record's own principal
   pack          TEXT NOT NULL,
   subject       TEXT NOT NULL,     -- entities by name, because they may not exist yet
   subject_type  TEXT NOT NULL,
@@ -422,7 +424,8 @@ CREATE TABLE crucible_stated_facts (
 
   CHECK (num_nonnulls(object, object_value) = 1),
   CHECK ((object IS NULL) = (object_type IS NULL)),
-  FOREIGN KEY (namespace, episode_id) REFERENCES crucible_episodes (namespace, id) ON DELETE CASCADE,
+  FOREIGN KEY (namespace, episode_id, principal_id)
+    REFERENCES crucible_episodes (namespace, id, principal_id) ON DELETE CASCADE,
   FOREIGN KEY (namespace, pack) REFERENCES crucible_namespaces (namespace, governing_pack),
   FOREIGN KEY (pack, predicate) REFERENCES crucible_predicates (pack, predicate)
 );

@@ -5,7 +5,7 @@ use serde::Serialize;
 use super::{
     config::GateConfig,
     types::{
-        Depth, Floors, GateRequest, Grant, NamespacePolicy, PrincipalType, RegistryFacts,
+        Claim, Depth, Floors, GateRequest, Grant, NamespacePolicy, PrincipalType, RegistryFacts,
         Sensitivity, TrustTier,
     },
 };
@@ -65,6 +65,8 @@ pub enum RejectReason {
     PrincipalTypeMismatch,
     /// The limits leave no depth to read at.
     NoDepthAllowed,
+    /// The principal's trust is too low to record here or in this role.
+    RecordingNotAllowed,
     /// The registry could not be read.
     LookupFailed,
     /// The registry could not be read in time.
@@ -105,7 +107,7 @@ pub struct Evaluation {
 
 /// Checks the parts of a request that need no lookup.
 #[must_use]
-pub fn incomplete(request: &GateRequest) -> Option<RejectReason> {
+pub fn incomplete(request: &Claim) -> Option<RejectReason> {
     let blank = |text: &str| text.trim().is_empty();
 
     if blank(&request.principal_id) {
@@ -117,6 +119,53 @@ pub fn incomplete(request: &GateRequest) -> Option<RejectReason> {
         return Some(RejectReason::MissingDeclaredTask);
     }
     None
+}
+
+/// What the registry says about a principal in a namespace it may use.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Standing {
+    pub namespace: NamespacePolicy,
+    pub role_minimum_tier: TrustTier,
+    pub earned_tier: TrustTier,
+    /// The higher of earned and granted.
+    pub trust_tier: TrustTier,
+    pub trust_basis: TrustBasis,
+}
+
+/// Checks that the namespace, role class and principal type are known.
+pub(super) fn standing(
+    principal_type: PrincipalType,
+    facts: &RegistryFacts,
+) -> Result<Standing, RejectReason> {
+    let namespace = facts.namespace.ok_or(RejectReason::UndeclaredNamespace)?;
+    let role_minimum_tier = facts
+        .role_minimum_tier
+        .ok_or(RejectReason::UnknownRoleClass)?;
+    let earned_tier = match facts.principal {
+        Some(principal) if principal.principal_type != principal_type => {
+            return Err(RejectReason::PrincipalTypeMismatch);
+        }
+        Some(principal) => principal.trust_tier,
+        None => TrustTier::Unverified,
+    };
+    let trust_tier = match facts.grant {
+        Some(_) => earned_tier.max(Grant::TIER),
+        None => earned_tier,
+    };
+    let trust_basis = if trust_tier > earned_tier {
+        TrustBasis::Granted
+    } else if earned_tier > TrustTier::Unverified {
+        TrustBasis::Earned
+    } else {
+        TrustBasis::None
+    };
+    Ok(Standing {
+        namespace,
+        role_minimum_tier,
+        earned_tier,
+        trust_tier,
+        trust_basis,
+    })
 }
 
 /// The deepest read whose floor a confidence value meets.
@@ -144,33 +193,18 @@ pub fn namespace_limit(
 /// Decides how deeply a request may read.
 #[must_use]
 pub fn decide(request: GateRequest, facts: &RegistryFacts, config: &GateConfig) -> GateDecision {
-    if let Some(reason) = incomplete(&request) {
+    if let Some(reason) = incomplete(&request.claim()) {
         return GateDecision::rejected(request, reason);
     }
-    let Some(namespace) = facts.namespace else {
-        return GateDecision::rejected(request, RejectReason::UndeclaredNamespace);
-    };
-    let Some(role_minimum_tier) = facts.role_minimum_tier else {
-        return GateDecision::rejected(request, RejectReason::UnknownRoleClass);
-    };
-    let earned_tier = match facts.principal {
-        Some(principal) if principal.principal_type != request.principal_type => {
-            return GateDecision::rejected(request, RejectReason::PrincipalTypeMismatch);
-        }
-        Some(principal) => principal.trust_tier,
-        None => TrustTier::Unverified,
-    };
-
-    let trust_tier = match facts.grant {
-        Some(_) => earned_tier.max(Grant::TIER),
-        None => earned_tier,
-    };
-    let trust_basis = if trust_tier > earned_tier {
-        TrustBasis::Granted
-    } else if earned_tier > TrustTier::Unverified {
-        TrustBasis::Earned
-    } else {
-        TrustBasis::None
+    let Standing {
+        namespace,
+        role_minimum_tier,
+        earned_tier,
+        trust_tier,
+        trust_basis,
+    } = match standing(request.principal_type, facts) {
+        Ok(standing) => standing,
+        Err(reason) => return GateDecision::rejected(request, reason),
     };
     let tier_confidence = config.tier_confidence(trust_tier);
     let sensitivity_limit = config.max_depth(namespace.sensitivity, trust_tier);
@@ -253,6 +287,7 @@ mod tests {
                 sensitivity,
                 floors,
             }),
+            recording_minimum_tier: Some(Unverified),
             role_minimum_tier: Some(Unverified),
             principal: Some(PrincipalRecord {
                 principal_type: PrincipalType::Agent,

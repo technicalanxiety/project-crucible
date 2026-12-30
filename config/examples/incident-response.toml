@@ -27,6 +27,7 @@ name = "owned_by"
 description = "The team that answers for the subject"
 single_valued = true
 
+# Leaving out who may record means only principals with corroborated trust.
 [[namespace]]
 name = "incidents"
 sensitivity = "high"
@@ -46,3 +47,7 @@ sensitivity_reason = "Published to everyone in the organization already"
 episodic = { minimum = 0.80, reason = "Change records name the people involved" }
 semantic = { minimum = 0.60, reason = "Wrong ownership data sends work to the wrong team" }
 procedural = { minimum = 0.0, reason = "How-to guides are meant for anyone" }
+
+[namespace.recording]
+minimum_trust_tier = "unverified"
+reason = "Anyone may report what they saw. Nobody sees it until a trusted source agrees"

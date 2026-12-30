@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, content_hash, occurred_at, principal_id FROM crucible_episodes\n         WHERE namespace = $1 AND source = $2 AND source_event_id = $3",
+  "query": "SELECT id, content_hash, occurred_at, principal_id FROM crucible_episodes\n         WHERE namespace = $1 AND source = $2 AND source_event_id = $3\n             AND ingestion_mode = 'user_authored_seed'",
   "describe": {
     "columns": [
       {
@@ -38,5 +38,5 @@
       true
     ]
   },
-  "hash": "a13ab04ccfed98825c01d3ef6e8bb5878af233be1e28a29e1b6944a9c21d8695"
+  "hash": "a52144ddbc952bbedc2589b8c63397df3f7b6f29f6086b8998fb86e82faabb09"
 }

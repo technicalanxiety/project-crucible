@@ -311,7 +311,8 @@ async fn add_episode(
     .rows_affected();
     let recorded = sqlx::query!(
         "SELECT id, content_hash, occurred_at, principal_id FROM crucible_episodes
-         WHERE namespace = $1 AND source = $2 AND source_event_id = $3",
+         WHERE namespace = $1 AND source = $2 AND source_event_id = $3
+             AND ingestion_mode = 'user_authored_seed'",
         namespace,
         episode.source,
         episode.id,

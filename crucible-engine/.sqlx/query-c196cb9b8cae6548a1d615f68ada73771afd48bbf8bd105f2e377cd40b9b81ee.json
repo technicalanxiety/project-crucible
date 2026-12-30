@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT set_config('crucible.recording_namespace', $1, true) AS namespace,\n                set_config('crucible.recording_principal', $2, true) AS principal,\n                set_config('crucible.recording_principal_type', $3, true) AS principal_type,\n                set_config('statement_timeout', '2s', true) AS timeout",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "namespace",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "principal",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "principal_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "timeout",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "c196cb9b8cae6548a1d615f68ada73771afd48bbf8bd105f2e377cd40b9b81ee"
+}

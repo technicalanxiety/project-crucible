@@ -54,7 +54,8 @@ impl From<RejectReason> for CallerReason {
             RejectReason::UndeclaredNamespace
             | RejectReason::UnknownRoleClass
             | RejectReason::PrincipalTypeMismatch
-            | RejectReason::NoDepthAllowed => Self::NotAuthorized,
+            | RejectReason::NoDepthAllowed
+            | RejectReason::RecordingNotAllowed => Self::NotAuthorized,
         }
     }
 }

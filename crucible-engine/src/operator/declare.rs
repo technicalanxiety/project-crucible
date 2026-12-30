@@ -52,6 +52,15 @@ pub struct Namespace {
     pub sensitivity: Sensitivity,
     pub sensitivity_reason: String,
     pub floors: DeclaredFloors,
+    /// Who may record. Only corroborated principals if left out.
+    pub recording: Option<Recording>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recording {
+    pub minimum_trust_tier: TrustTier,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -78,15 +87,27 @@ impl Namespace {
         }
     }
 
+    fn recording_tier(&self) -> TrustTier {
+        self.recording
+            .as_ref()
+            .map_or(TrustTier::Corroborated, |recording| {
+                recording.minimum_trust_tier
+            })
+    }
+
     fn artifact(&self) -> Value {
-        json!({
+        let mut artifact = json!({
             "sensitivity_reason": self.sensitivity_reason,
             "confidence_reasons": {
                 "episodic": self.floors.episodic.reason,
                 "semantic": self.floors.semantic.reason,
                 "procedural": self.floors.procedural.reason,
             },
-        })
+        });
+        if let Some(recording) = &self.recording {
+            artifact["recording_reason"] = json!(recording.reason);
+        }
+        artifact
     }
 }
 
@@ -133,6 +154,12 @@ impl Declaration {
                 check_text(
                     &format!("the reason for the {what} of namespace \"{name}\""),
                     reason,
+                )?;
+            }
+            if let Some(recording) = &namespace.recording {
+                check_text(
+                    &format!("the reason for who may record in namespace \"{name}\""),
+                    &recording.reason,
                 )?;
             }
             let floors = namespace.floors();
@@ -305,8 +332,9 @@ pub async fn declare(
         let inserted = sqlx::query!(
             "INSERT INTO crucible_namespaces
                  (namespace, sensitivity_class, min_confidence_episodic, min_confidence_semantic,
-                  min_confidence_procedural, governing_pack, declared_by, declaration_artifact)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                  min_confidence_procedural, governing_pack, declared_by, declaration_artifact,
+                  min_recording_tier)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT DO NOTHING",
             namespace.name,
             namespace.sensitivity.as_str(),
@@ -316,6 +344,7 @@ pub async fn declare(
             pack.name,
             operator,
             artifact,
+            namespace.recording_tier().as_str(),
         )
         .execute(&mut *transaction)
         .await?
@@ -326,7 +355,8 @@ pub async fn declare(
         }
         let recorded = sqlx::query!(
             "SELECT sensitivity_class, min_confidence_episodic, min_confidence_semantic,
-                    min_confidence_procedural, governing_pack, declaration_artifact
+                    min_confidence_procedural, min_recording_tier, governing_pack,
+                    declaration_artifact
              FROM crucible_namespaces WHERE namespace = $1",
             namespace.name,
         )
@@ -353,6 +383,11 @@ pub async fn declare(
                 "procedural floor",
                 recorded.min_confidence_procedural,
                 floors.procedural,
+            )
+            .compare(
+                "recording tier",
+                recorded.min_recording_tier.as_str(),
+                namespace.recording_tier().as_str(),
             )
             .compare("reasons", recorded.declaration_artifact, artifact)
             .finish()?;
@@ -427,6 +462,16 @@ mod tests {
                 "Runbooks describe internal systems",
                 " ",
                 "the reason for the procedural floor of namespace \"incidents\" is empty",
+            ),
+            (
+                "minimum_trust_tier = \"unverified\"\nreason",
+                "minimum_trust_tier = \"anyone\"\nreason",
+                "unknown variant `anyone`",
+            ),
+            (
+                "Anyone may report what they saw. Nobody sees it until a trusted source agrees",
+                " ",
+                "the reason for who may record in namespace \"service-catalog\" is empty",
             ),
         ] {
             assert!(EXAMPLE.contains(from), "{from}");

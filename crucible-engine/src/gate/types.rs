@@ -81,6 +81,32 @@ pub struct GateRequest {
     pub requested_depth: Depth,
 }
 
+impl GateRequest {
+    /// Who is asking, without what they want to read.
+    #[must_use]
+    pub fn claim(&self) -> Claim {
+        Claim {
+            principal_type: self.principal_type,
+            principal_id: self.principal_id.clone(),
+            role_class: self.role_class.clone(),
+            declared_task: self.declared_task.clone(),
+            namespace: self.namespace.clone(),
+        }
+    }
+}
+
+/// Who a request says it comes from, and for which namespace. All that a
+/// request to record needs. Everything here is an unverified claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Claim {
+    pub principal_type: PrincipalType,
+    pub principal_id: String,
+    pub role_class: String,
+    /// Required from agents and orchestrators.
+    pub declared_task: Option<String>,
+    pub namespace: String,
+}
+
 /// The confidence a namespace requires for each depth.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Floors {
@@ -130,6 +156,8 @@ impl Grant {
 pub struct RegistryFacts {
     /// `None` if the namespace is not declared.
     pub namespace: Option<NamespacePolicy>,
+    /// Lowest tier that may record. `None` if the namespace is not declared.
+    pub recording_minimum_tier: Option<TrustTier>,
     /// `None` if the namespace's governing pack does not define the role class.
     pub role_minimum_tier: Option<TrustTier>,
     /// `None` if the principal is not in the ledger, which means unverified.

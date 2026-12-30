@@ -112,16 +112,23 @@ async fn modes_that_know_the_caller_require_a_principal() {
         ("vendor_import", "NULL", true),
         ("live_mcp_capture", "NULL", false),
         ("agent_observation", "NULL", false),
-        ("live_mcp_capture", "'someone'", true),
-        ("agent_observation", "'agent-1'", true),
-        ("agent_observation", "''", false),
-        ("llm_reconstruction", "'agent-1'", false),
+        ("live_mcp_capture", "'someone', 'human'", true),
+        ("agent_observation", "'agent-1', 'agent'", true),
+        ("agent_observation", "'agent-1', 'robot'", false),
+        ("agent_observation", "'agent-1', NULL", false),
+        ("agent_observation", "'', 'agent'", false),
+        ("llm_reconstruction", "'agent-1', 'agent'", false),
     ] {
+        let principal = if principal == "NULL" {
+            "NULL, NULL"
+        } else {
+            principal
+        };
         let result = owner
             .execute(
                 format!(
                     "INSERT INTO crucible_episodes (namespace, source, content, content_hash,
-                         occurred_at, ingestion_mode, principal_id)
+                         occurred_at, ingestion_mode, principal_id, principal_type)
                      VALUES ('{namespace}', 'test', 'c', 'h', now(), '{mode}', {principal})"
                 )
                 .as_str(),
