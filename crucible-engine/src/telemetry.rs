@@ -3,7 +3,8 @@
 use std::env;
 
 use thiserror::Error;
-use tracing_subscriber::{EnvFilter, fmt, prelude::*};
+use tracing::Level;
+use tracing_subscriber::{EnvFilter, filter::filter_fn, fmt, prelude::*};
 
 /// Environment variable used to configure the engine's tracing filter.
 pub const FILTER_ENV: &str = "RUST_LOG";
@@ -40,14 +41,21 @@ pub enum TracingError {
 /// instead of causing a panic.
 pub fn init_tracing(env_var: &str, default_filter: &str) -> Result<TracingInit, TracingError> {
     let filter = filter_from_env(env_var, default_filter)?;
-    let subscriber = tracing_subscriber::registry().with(filter).with(
-        fmt::layer()
-            .json()
-            .flatten_event(true)
-            .with_writer(std::io::stderr)
-            .with_target(true)
-            .with_level(true),
-    );
+    let subscriber = tracing_subscriber::registry()
+        .with(filter)
+        // The MCP library's detailed events hold whole requests, which must not
+        // reach the logs whatever the filter says.
+        .with(filter_fn(|event| {
+            !event.target().starts_with("rmcp") || *event.level() <= Level::WARN
+        }))
+        .with(
+            fmt::layer()
+                .json()
+                .flatten_event(true)
+                .with_writer(std::io::stderr)
+                .with_target(true)
+                .with_level(true),
+        );
 
     match subscriber.try_init() {
         Ok(()) => Ok(TracingInit::Installed),

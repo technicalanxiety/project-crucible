@@ -68,7 +68,7 @@ pub fn read_file<T: DeserializeOwned>(path: &Path) -> Result<T, OperatorError> {
 
 /// Checks a name: present, short, and without control characters or
 /// surrounding spaces, which would make two different names look the same.
-fn check_name(what: &str, name: &str) -> Result<(), OperatorError> {
+pub(crate) fn check_name(what: &str, name: &str) -> Result<(), OperatorError> {
     let problem = if name.trim().is_empty() {
         "is empty"
     } else if name.trim() != name {
@@ -84,12 +84,12 @@ fn check_name(what: &str, name: &str) -> Result<(), OperatorError> {
 }
 
 /// Checks a reason or description.
-fn check_text(what: &str, text: &str) -> Result<(), OperatorError> {
+pub(crate) fn check_text(what: &str, text: &str) -> Result<(), OperatorError> {
     check_length(what, text, MAX_REASON)
 }
 
 /// Checks text written for people.
-fn check_length(what: &str, text: &str, limit: usize) -> Result<(), OperatorError> {
+pub(crate) fn check_length(what: &str, text: &str, limit: usize) -> Result<(), OperatorError> {
     let problem = if text.trim().is_empty() {
         "is empty"
     } else if text.len() > limit {

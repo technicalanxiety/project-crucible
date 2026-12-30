@@ -530,19 +530,19 @@ The engine can only add entries. Operators can only read them. An entry never co
 
 ## MCP Interface
 
-The engine serves MCP revision 2026-07-28 over Streamable HTTP at `/mcp`. Requests are independent of each other, so each one carries everything the gate needs.
+The engine serves MCP revision 2026-07-28 over Streamable HTTP at `/mcp`. Requests are independent of each other, so each one carries everything the gate needs. Many clients still use an older revision, so the engine accepts those too, back to 2024-11-05. They get no session either: every request needs the same headers and passes the same checks.
 
 ### Headers
 
 | Header | Meaning |
 |---|---|
-| `Authorization: Bearer <token>` | The deployment's shared access token. The engine does not start without one |
+| `Authorization: Bearer <token>` | The deployment's shared access token, at least 32 characters, set in `CRUCIBLE_API_TOKEN`. The engine does not start without one |
 | `Crucible-Principal-Type` | `human`, `orchestrator` or `agent` |
-| `Crucible-Principal-Id` | The caller's stable identifier |
+| `Crucible-Principal-Id` | The caller's stable identifier, at most 256 bytes |
 
-The principal is set in the client's connection settings or by a gateway. It is not a tool argument, because a model chooses those and could be talked into sending a different one.
+A header sent twice is refused. The principal is set in the client's connection settings or by a gateway. It is not a tool argument, because a model chooses those and could be talked into sending a different one.
 
-Checks run in this order: access token, browser origin, principal headers, rate limit, gate. Each principal may make 100 requests a minute, and there is a separate limit for all callers together, because a caller could avoid the first by changing its ID.
+Checks run in this order: access token, browser origin, principal headers, rate limit, gate. Any request with an `Origin` header is refused, because browsers add one and no browser client exists. Each principal may make 100 requests a minute on average, and up to 100 at once. All callers together may make 1,000, because a caller could avoid the first limit by changing its ID. A request may be 64 KiB and take 15 seconds.
 
 ### `crucible_think`
 
@@ -554,7 +554,7 @@ Checks run in this order: access token, browser origin, principal headers, rate 
 | `declared_task` | Agents and orchestrators | What the caller is trying to do |
 | `requested_depth` | No | `procedural`, `semantic` (the default) or `episodic` |
 
-It returns a package and a confidence receipt. A gate rejection is a normal result, with an empty package and a receipt, not a protocol error.
+It returns a package and a confidence receipt. A gate rejection is a normal result, with an empty package and a receipt, not a protocol error. Wrong arguments, and a failure to read memory or record the answer, give a tool error with no receipt.
 
 Each item in the package has a `kind` (`procedure`, `fact` or `episode`), the `depth` it belongs to, its `id` and its text. Long procedures and episodes are cut and marked `shortened`. `truncated` says whether matching items were left out. The limits and ranking weights live in `config/ranking.toml`, which is checked at startup like the gate's rules.
 

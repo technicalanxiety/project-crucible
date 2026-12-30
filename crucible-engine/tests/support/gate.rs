@@ -21,7 +21,7 @@ pub fn config() -> GateConfig {
 
 /// A pool as the engine uses.
 pub fn app_pool() -> PgPool {
-    create_pool(&url("CRUCIBLE_APP_DATABASE_URL")).expect("valid URL")
+    create_pool(&url("CRUCIBLE_APP_DATABASE_URL"), 0).expect("valid URL")
 }
 
 /// A gate that waits long enough not to time out on a busy test computer.

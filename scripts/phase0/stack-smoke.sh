@@ -11,7 +11,8 @@ require docker curl
 new_test_project
 work_dir
 test_compose config --quiet
-for variable in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD CRUCIBLE_OPERATOR_PASSWORD; do
+for variable in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD \
+    CRUCIBLE_OPERATOR_PASSWORD CRUCIBLE_API_TOKEN; do
     if (unset "$variable" && test_compose config --quiet) 2>"$WORK_DIR/missing.log"; then
         fail "Compose accepted a missing $variable"
     fi

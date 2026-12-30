@@ -4,12 +4,14 @@ use std::{net::SocketAddr, path::PathBuf, process::ExitCode, time::Duration};
 
 use clap::{Args, Parser, Subcommand};
 use crucible_engine::{
-    db::ConnectError,
-    gate::{GateConfig, GateConfigError},
-    health::{HealthProbeError, health_router, probe_health},
+    api::{AccessToken, InvalidToken, Limits, router},
+    db::{ConnectError, InvalidDatabaseUrl, MIN_CONNECTIONS, create_pool},
+    gate::{Gate, GateConfig, GateConfigError},
+    health::{HealthProbeError, probe_health},
     migrate::{MIGRATOR, MigrationError, apply_migrations},
     ollama::{OllamaConnectivityError, check_ollama},
     telemetry::{DEFAULT_FILTER, FILTER_ENV, emit_startup_event, init_tracing},
+    think::{RankingConfig, RankingConfigError, Thinker},
 };
 use reqwest::Url;
 use thiserror::Error;
@@ -37,7 +39,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Mode {
-    /// Run the HTTP service (the default when no mode is given)
+    /// Run the HTTP service (the default when no mode is given). Needs
+    /// DATABASE_URL and CRUCIBLE_API_TOKEN
     Serve(ServeArgs),
     /// Apply pending migrations to the database in DATABASE_URL
     Migrate,
@@ -69,6 +72,13 @@ struct ServeArgs {
     /// Gate rules to load at startup
     #[arg(long, env = "CRUCIBLE_GATE_CONFIG", default_value = "config/gate.toml")]
     gate_config: PathBuf,
+    /// Ranking weights and package limits to load at startup
+    #[arg(
+        long,
+        env = "CRUCIBLE_RANKING_CONFIG",
+        default_value = "config/ranking.toml"
+    )]
+    ranking_config: PathBuf,
 }
 
 /// Failures reported to the operator. Messages never include URLs, which may
@@ -79,6 +89,12 @@ enum EngineError {
     InvalidUrl,
     #[error(transparent)]
     GateConfig(#[from] GateConfigError),
+    #[error(transparent)]
+    RankingConfig(#[from] RankingConfigError),
+    #[error(transparent)]
+    DatabaseUrl(#[from] InvalidDatabaseUrl),
+    #[error(transparent)]
+    Token(#[from] InvalidToken),
     #[error("could not listen on {address}: {source}")]
     Listen {
         address: SocketAddr,
@@ -88,8 +104,8 @@ enum EngineError {
     Serve(std::io::Error),
     #[error("could not create the HTTP client")]
     HttpClient,
-    #[error("DATABASE_URL must be set")]
-    MissingDatabaseUrl,
+    #[error("{0} must be set")]
+    MissingVariable(&'static str),
     #[error(transparent)]
     Migration(#[from] MigrationError),
     #[error("health check failed: {0}")]
@@ -103,7 +119,10 @@ impl EngineError {
         match self {
             Self::InvalidUrl
             | Self::GateConfig(_)
-            | Self::MissingDatabaseUrl
+            | Self::RankingConfig(_)
+            | Self::DatabaseUrl(_)
+            | Self::Token(_)
+            | Self::MissingVariable(_)
             | Self::Migration(MigrationError::Connect(ConnectError::InvalidUrl(_))) => {
                 ExitCode::from(EXIT_CONFIGURATION)
             }
@@ -137,10 +156,7 @@ async fn run(mode: Mode) -> Result<(), EngineError> {
     match mode {
         Mode::Serve(args) => serve(args).await,
         Mode::Migrate => {
-            // Environment only: a command-line URL would expose the password to
-            // anyone listing processes.
-            let url = std::env::var("DATABASE_URL").map_err(|_| EngineError::MissingDatabaseUrl)?;
-            apply_migrations(&MIGRATOR, &url).await?;
+            apply_migrations(&MIGRATOR, &secret("DATABASE_URL")?).await?;
             println!("Database migrations are up to date");
             Ok(())
         }
@@ -163,8 +179,12 @@ async fn run(mode: Mode) -> Result<(), EngineError> {
 }
 
 async fn serve(args: ServeArgs) -> Result<(), EngineError> {
-    // No endpoint uses the gate yet, but bad rules must stop the engine from starting.
-    GateConfig::load(&args.gate_config)?;
+    // Anything wrong here must stop the engine from starting.
+    let gate_config = GateConfig::load(&args.gate_config)?;
+    let ranking = RankingConfig::load(&args.ranking_config)?;
+    let pool = create_pool(&secret("DATABASE_URL")?, MIN_CONNECTIONS)?;
+    let token = AccessToken::new(&secret("CRUCIBLE_API_TOKEN")?)?;
+    let thinker = Thinker::new(Gate::new(gate_config, pool.clone()), ranking, pool);
 
     // Handlers are installed before listening so an early signal still shuts down cleanly.
     let mut terminate = signal(SignalKind::terminate()).map_err(EngineError::Serve)?;
@@ -178,7 +198,7 @@ async fn serve(args: ServeArgs) -> Result<(), EngineError> {
     let address = listener.local_addr().map_err(listen_error)?;
     tracing::info!(event = "listening", %address, "accepting requests");
 
-    axum::serve(listener, health_router())
+    axum::serve(listener, router(thinker, token, Limits::default()))
         .with_graceful_shutdown(async move {
             let signal = tokio::select! {
                 _ = terminate.recv() => "SIGTERM",
@@ -188,6 +208,12 @@ async fn serve(args: ServeArgs) -> Result<(), EngineError> {
         })
         .await
         .map_err(EngineError::Serve)
+}
+
+/// Reads a secret from the environment. There is no option for it, because
+/// anyone listing processes would see it.
+fn secret(variable: &'static str) -> Result<String, EngineError> {
+    std::env::var(variable).map_err(|_| EngineError::MissingVariable(variable))
 }
 
 /// Parses an HTTP URL without echoing the rejected value.

@@ -112,7 +112,7 @@ test_compose() {
         ${TEST_PORT_FILE:+-f "$TEST_PORT_FILE"} "$@"
 }
 
-# Sets up a new project with random passwords. The name is always generated:
+# Sets up a new project with random secrets. The name is always generated:
 # cleanup deletes volumes, so it must never be able to name a real project.
 new_test_project() {
     unset OLLAMA_BASE_URL RUST_LOG
@@ -121,7 +121,8 @@ new_test_project() {
     POSTGRES_PASSWORD="$(random_hex 16)"
     CRUCIBLE_APP_PASSWORD="$(random_hex 16)"
     CRUCIBLE_OPERATOR_PASSWORD="$(random_hex 16)"
-    export POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD CRUCIBLE_OPERATOR_PASSWORD
+    CRUCIBLE_API_TOKEN="$(random_hex 32)"
+    export POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD CRUCIBLE_OPERATOR_PASSWORD CRUCIBLE_API_TOKEN
     TEST_PROJECT="crucible-test-$$-$(random_hex 4)"
 }
 

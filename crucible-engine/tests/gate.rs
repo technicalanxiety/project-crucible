@@ -198,7 +198,7 @@ async fn an_unknown_principal_is_unverified_and_is_not_recorded() {
 #[tokio::test]
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn access_is_read_only_and_ends_with_its_transaction() {
-    let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL")).expect("valid URL");
+    let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL"), 0).expect("valid URL");
     let gate = Gate::new(config(), pool.clone()).with_decision_timeout(Duration::from_secs(5));
     let setup = Setup::new("low", FLOORS).await;
     let agent = record_agent(&mut owner().await, "established").await;
@@ -239,8 +239,8 @@ async fn a_stopped_database_rejects() {
         .and_then(|listener| listener.local_addr())
         .expect("free port")
         .port();
-    let pool =
-        create_pool(&format!("postgres://app:hunter2@127.0.0.1:{port}/none")).expect("valid URL");
+    let pool = create_pool(&format!("postgres://app:hunter2@127.0.0.1:{port}/none"), 0)
+        .expect("valid URL");
     let request = GateRequest {
         principal_type: PrincipalType::Agent,
         principal_id: "agent".to_owned(),

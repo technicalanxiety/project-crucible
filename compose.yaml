@@ -52,10 +52,14 @@ services:
     environment:
       DATABASE_URL: postgres://crucible_app:${CRUCIBLE_APP_PASSWORD}@postgres:5432/${POSTGRES_DB}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      # Every caller of /mcp must send this.
+      CRUCIBLE_API_TOKEN: ${CRUCIBLE_API_TOKEN:?set CRUCIBLE_API_TOKEN, see .env.example}
       CRUCIBLE_GATE_CONFIG: /etc/crucible/gate.toml
+      CRUCIBLE_RANKING_CONFIG: /etc/crucible/ranking.toml
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - ./config/gate.toml:/etc/crucible/gate.toml:ro
+      - ./config/ranking.toml:/etc/crucible/ranking.toml:ro
     depends_on:
       postgres:
         condition: service_healthy

@@ -24,8 +24,8 @@ This is the working plan for Phase 2 and the only place its status is tracked. T
 | 4 | Facts and procedures, with a seed command | Done |
 | 5 | Search, ranking, package and receipt | Done |
 | 6 | Audit log | Done |
-| 7 | MCP endpoint | Next |
-| 8 | Proof that the gate filters, and measurements | Not started |
+| 7 | MCP endpoint | Done |
+| 8 | Proof that the gate filters, and measurements | Next |
 
 Steps run as before: in order, each ending with its checks passing, this table updated and one commit to `main`.
 
@@ -198,6 +198,8 @@ The time grows with the size of the namespace. Phase 2 starts with the plain que
 - An independent MCP client lists and calls the tool.
 - Missing or wrong tokens, foreign origins, bad headers, oversized requests and exceeded limits are each refused before the gate runs.
 - Tokens never appear in logs or error messages.
+
+**What happened in Step 7.** `rmcp` 3.17.1 works with the pinned `tokio` and `axum`. It added 19 crates, all under Apache-2.0, MIT or a choice that includes one of them. The independent client was the official TypeScript SDK, 1.30.0. It listed and called the tool, but only supports revisions up to 2025-11-25, so the engine accepts older revisions as well. They get no session, and every request passes the same checks.
 
 ### Step 8: Proof that the gate filters, and measurements
 

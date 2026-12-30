@@ -176,7 +176,7 @@ async fn main() -> ExitCode {
     grant_trust(&granted, &namespace).await;
     let established = record_agent(&mut owner, "established").await;
 
-    let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL")).expect("valid URL");
+    let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL"), 0).expect("valid URL");
     drop(pool.acquire().await.expect("connect"));
     let gate = Gate::new(config(), pool.clone());
     let ranking = RankingConfig::parse(include_str!("../../config/ranking.toml")).expect("valid");

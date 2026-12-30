@@ -21,6 +21,7 @@ sha2 = "=0.10.9"
 governor = "=0.8.1"
 toml = "=0.8.23"
 thiserror = "=2.0.20"
+rmcp = { version = "=3.17.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 
 [dev-dependencies]
 sqlx = { version = "=0.8.6", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json"] }

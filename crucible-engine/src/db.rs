@@ -11,6 +11,10 @@ use thiserror::Error;
 /// Maximum number of connections the engine opens.
 pub const MAX_CONNECTIONS: u32 = 10;
 
+/// Connections the engine keeps open, so that a request rarely waits for a new
+/// one within the gate's time limit.
+pub const MIN_CONNECTIONS: u32 = 4;
+
 /// Maximum time to wait for a free or new connection.
 pub const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -56,13 +60,15 @@ pub async fn connect(
         .map_err(ConnectError::Failed)
 }
 
-/// Creates a pool that connects when first used. Use the `crucible_app` role:
-/// any role that can bypass row-level security defeats the gate.
-pub fn create_pool(database_url: &str) -> Result<PgPool, InvalidDatabaseUrl> {
+/// Creates a pool that keeps `min_connections` open and connects in the
+/// background. Use the `crucible_app` role: any role that can bypass row-level
+/// security defeats the gate.
+pub fn create_pool(database_url: &str, min_connections: u32) -> Result<PgPool, InvalidDatabaseUrl> {
     let options = parse_url(database_url)?.application_name("crucible-engine");
 
     Ok(PgPoolOptions::new()
         .max_connections(MAX_CONNECTIONS)
+        .min_connections(min_connections)
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .connect_lazy_with(options))
 }

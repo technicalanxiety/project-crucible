@@ -18,7 +18,7 @@ use support::{
 #[tokio::test]
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn a_slow_database_rejects_in_time_and_the_gate_recovers() {
-    let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL")).expect("valid URL");
+    let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL"), 0).expect("valid URL");
     drop(pool.acquire().await.expect("connect"));
     let gate = Gate::new(config(), pool);
     let setup = Setup::new("low", FLOORS).await;

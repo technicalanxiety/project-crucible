@@ -1,5 +1,7 @@
 //! Project Crucible engine library.
 
+pub mod api;
+
 pub mod ollama;
 
 pub mod db;
