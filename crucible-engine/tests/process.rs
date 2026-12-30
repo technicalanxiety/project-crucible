@@ -17,7 +17,8 @@ fn engine(args: &[&str]) -> Command {
     command
         .args(args)
         .env_remove("RUST_LOG")
-        .env_remove("OLLAMA_BASE_URL");
+        .env_remove("OLLAMA_BASE_URL")
+        .env_remove("DATABASE_URL");
     command
 }
 
@@ -245,6 +246,33 @@ fn ollama_smoke_accepts_an_empty_model_list_from_the_environment_url() {
 
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(stdout(&output), "Ollama is reachable, models: 0\n");
+}
+
+#[test]
+fn migrate_reports_configuration_and_connection_failures() {
+    let refused = format!("postgres://user:hunter2@{}/db", unused_address());
+    let cases = [
+        (None, 2, "DATABASE_URL must be set"),
+        (
+            Some("mysql//user:hunter2@bad"),
+            2,
+            "DATABASE_URL is not a valid PostgreSQL URL",
+        ),
+        (
+            Some(refused.as_str()),
+            1,
+            "could not connect to the database",
+        ),
+    ];
+
+    for (url, code, message) in cases {
+        let mut command = engine(&["migrate"]);
+        if let Some(url) = url {
+            command.env("DATABASE_URL", url);
+        }
+        let output = command.output().expect("engine should run");
+        assert_failure(&output, code, message);
+    }
 }
 
 #[test]

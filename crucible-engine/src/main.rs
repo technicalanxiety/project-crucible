@@ -5,6 +5,7 @@ use std::{net::SocketAddr, process::ExitCode, time::Duration};
 use clap::{Args, Parser, Subcommand};
 use crucible_engine::{
     health::{HealthProbeError, health_router, probe_health},
+    migrate::{MIGRATOR, MigrationError, apply_migrations},
     ollama::{OllamaConnectivityError, check_ollama},
     telemetry::{DEFAULT_FILTER, FILTER_ENV, emit_startup_event, init_tracing},
 };
@@ -32,6 +33,8 @@ struct Cli {
 enum Mode {
     /// Run the HTTP service (the default when no mode is given)
     Serve(ServeArgs),
+    /// Apply pending migrations to the database in DATABASE_URL
+    Migrate,
     /// Check that a running engine is healthy
     Healthcheck {
         /// Full URL of the health endpoint
@@ -74,6 +77,10 @@ enum EngineError {
     Serve(std::io::Error),
     #[error("could not create the HTTP client")]
     HttpClient,
+    #[error("DATABASE_URL must be set")]
+    MissingDatabaseUrl,
+    #[error(transparent)]
+    Migration(#[from] MigrationError),
     #[error("health check failed: {0}")]
     Health(#[from] HealthProbeError),
     #[error("Ollama check failed: {0}")]
@@ -83,7 +90,9 @@ enum EngineError {
 impl EngineError {
     fn exit_code(&self) -> ExitCode {
         match self {
-            Self::InvalidUrl => ExitCode::from(EXIT_CONFIGURATION),
+            Self::InvalidUrl
+            | Self::MissingDatabaseUrl
+            | Self::Migration(MigrationError::InvalidUrl) => ExitCode::from(EXIT_CONFIGURATION),
             _ => ExitCode::FAILURE,
         }
     }
@@ -119,6 +128,14 @@ async fn run(mode: Option<Mode>) -> Result<(), EngineError> {
             serve(defaults).await
         }
         Some(Mode::Serve(args)) => serve(args).await,
+        Some(Mode::Migrate) => {
+            // Environment only: a command-line URL would expose the password to
+            // anyone listing processes.
+            let url = std::env::var("DATABASE_URL").map_err(|_| EngineError::MissingDatabaseUrl)?;
+            apply_migrations(&MIGRATOR, &url).await?;
+            println!("Database migrations are up to date");
+            Ok(())
+        }
         Some(Mode::Healthcheck { url, timeout_ms }) => {
             let health = probe_health(&parse_url(&url)?, Duration::from_millis(timeout_ms)).await?;
             println!("{} {} is healthy", health.service, health.version);

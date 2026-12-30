@@ -1,0 +1,6 @@
+# Added to compose.yaml by the test scripts, always under a generated project
+# name. Publishes PostgreSQL on a random loopback port for tests on the host.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1::5432"

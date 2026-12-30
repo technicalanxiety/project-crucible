@@ -13,8 +13,8 @@ This is the working plan for Phase 0 and the only place its status is tracked. [
 | 0 | Workspace, library modules, CLI stub, dependency checker | Done |
 | 1 | Foundation fixes | Done |
 | 2 | Runnable engine | Done |
-| 3 | Database image, roles and migrations | Next |
-| 4 | Isolated database tests | Not started |
+| 3 | Database image, roles and migrations | Done |
+| 4 | Isolated database tests | Next |
 | 5 | Full local stack | Not started |
 | 6 | One validation command and CI | Not started |
 
@@ -70,7 +70,8 @@ This is the working plan for Phase 0 and the only place its status is tracked. [
 - Server settings: `shared_preload_libraries=pgaudit`, `pgaudit.log=ddl,write`, `pgaudit.log_relation=on`, logs on stderr.
 - First reversible migration creates `vector` and `pgaudit`. The down file drops them.
 - Add the engine's `migrate` mode.
-- `scripts/phase0/common.sh`: named stages, bounded waits, and cleanup that preserves the original exit code.
+- `compose.yaml` with the `postgres` service, and `compose.test.yaml` for the loopback port. Neither sets fixed container, network or volume names.
+- `scripts/phase0/common.sh`: named stages, bounded waits, the throwaway database, and cleanup that preserves the original exit code.
 - `scripts/phase0/migrate.sh`: `new`, `info`, `run`, `revert` and `verify`. It requires `sqlx-cli` at the same version as the `sqlx` crate and prints the install command if it is missing or different.
 - `verify` applies, reverts, confirms the migration is pending, reapplies, then applies again and compares schema dumps. It reverts real migrations, so it only runs against a throwaway database that the script created.
 
@@ -81,8 +82,8 @@ This is the working plan for Phase 0 and the only place its status is tracked. [
 
 ### Step 4: Isolated database tests
 
-- `compose.yaml` with the `postgres` service, and `compose.test.yaml` for the loopback port. Neither sets fixed container, network or volume names.
 - `scripts/phase0/integration-test.sh`: start a uniquely named project, wait for health, run `verify`, load the fixture once, run the database tests, and always clean up.
+- `scripts/phase0/harness-check.sh`: test the harness itself with simultaneous runs, a forced failure and a simulated Ctrl-C.
 - `crucible-engine/tests/database_harness.rs` and `tests/fixtures/phase0.sql`.
 - Without the harness, plain `cargo test` reports the database tests as ignored, never as passed.
 

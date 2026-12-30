@@ -1,0 +1,2 @@
+DROP EXTENSION pgaudit;
+DROP EXTENSION vector;
