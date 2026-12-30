@@ -7,6 +7,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MIGRATIONS="$REPO_ROOT/crucible-engine/migrations"
 CURRENT_STAGE=""
 TEST_PROJECT=""
+TEST_PORT_FILE=""
 WORK_DIR=""
 
 # Names the work that follows, so a failure can be traced to it.
@@ -90,11 +91,25 @@ sqlx_migrate() {
     "$SQLX" migrate "$action" --source "$MIGRATIONS" "$@"
 }
 
-# --- Throwaway test database ------------------------------------------------
+# --- Throwaway test projects ------------------------------------------------
 
+# Ignores .env, so a developer's local settings cannot change test results.
 test_compose() {
     docker compose --project-directory "$REPO_ROOT" --project-name "$TEST_PROJECT" \
-        -f "$REPO_ROOT/compose.yaml" -f "$REPO_ROOT/compose.test.yaml" "$@"
+        --env-file /dev/null -f "$REPO_ROOT/compose.yaml" \
+        ${TEST_PORT_FILE:+-f "$TEST_PORT_FILE"} "$@"
+}
+
+# Sets up a new project with random passwords. The name is always generated:
+# cleanup deletes volumes, so it must never be able to name a real project.
+new_test_project() {
+    unset OLLAMA_BASE_URL RUST_LOG
+    # Port 0 lets Docker choose a free one.
+    export POSTGRES_DB=crucible_test POSTGRES_USER=crucible_owner CRUCIBLE_HTTP_PORT=0
+    POSTGRES_PASSWORD="$(random_hex 16)"
+    CRUCIBLE_APP_PASSWORD="$(random_hex 16)"
+    export POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD
+    TEST_PROJECT="crucible-test-$$-$(random_hex 4)"
 }
 
 # Builds images, showing the build output only if it fails.
@@ -110,16 +125,11 @@ build_images() {
 }
 
 # Starts an isolated PostgreSQL and exports DATABASE_URL (owner) and
-# CRUCIBLE_APP_DATABASE_URL (engine role). The project name is always generated:
-# cleanup deletes volumes, so it must never be able to name a real project.
+# CRUCIBLE_APP_DATABASE_URL (engine role).
 start_test_database() {
     local address
-    export POSTGRES_DB=crucible_test POSTGRES_USER=crucible_owner
-    POSTGRES_PASSWORD="$(random_hex 16)"
-    CRUCIBLE_APP_PASSWORD="$(random_hex 16)"
-    export POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD
-    TEST_PROJECT="crucible-test-$$-$(random_hex 4)"
-
+    TEST_PORT_FILE="$REPO_ROOT/compose.test.yaml"
+    new_test_project
     build_images postgres
     test_compose --progress quiet up --detach --wait --wait-timeout 120 postgres >&2
     address="$(test_compose port postgres 5432)"

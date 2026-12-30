@@ -1,0 +1,9 @@
+# Only what the engine image needs. rust-toolchain.toml is left out because the
+# builder image already is that toolchain, without the lint components.
+*
+!Cargo.toml
+!Cargo.lock
+!crucible-engine
+!crucible-cli
+**/target
+**/.env*
