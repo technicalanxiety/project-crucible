@@ -117,7 +117,7 @@ async fn add_memory(owner: &mut PgConnection) -> String {
             .await
             .expect("add memory");
     }
-    for table in ["entities", "facts", "episodes"] {
+    for table in ["entities", "facts", "episodes", "episode_search"] {
         owner
             .execute(format!("VACUUM ANALYZE crucible_{table}").as_str())
             .await

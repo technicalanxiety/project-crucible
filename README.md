@@ -303,10 +303,6 @@ CREATE TABLE crucible_episodes (
   deleted_at      TIMESTAMPTZ,
   deletion_reason TEXT,
 
-  -- Full-text search
-  search          tsvector GENERATED ALWAYS AS
-                    (to_tsvector('english', left(content, 200000))) STORED,
-
   UNIQUE (namespace, source, source_event_id),
   UNIQUE (namespace, id),
   CHECK (ingestion_mode IN ('user_authored_seed', 'vendor_import')
@@ -319,6 +315,20 @@ Live capture and agent observation require a `principal_id`, because those reque
 Duplicate detection is per namespace. A global key would let one namespace block, or reveal, an event in another.
 
 Row-level security shows an episode only when its namespace is the authorized one, the authorized depth is episodic, and it is not deleted. pgAudit logs every read.
+
+Search data lives in a table of its own, so that a search does not have to read past the raw text. A trigger keeps one row for each episode that is not deleted. The rows reveal the words in an episode, so the same access rule and logging apply to them.
+
+```sql
+CREATE TABLE crucible_episode_search (
+  namespace    TEXT NOT NULL,
+  episode_id   UUID NOT NULL,
+  occurred_at  TIMESTAMPTZ NOT NULL,
+  search       TSVECTOR NOT NULL,
+
+  PRIMARY KEY (namespace, episode_id),
+  FOREIGN KEY (namespace, episode_id) REFERENCES crucible_episodes (namespace, id) ON DELETE CASCADE
+);
+```
 
 ### Principal Trust Ledger
 
@@ -526,7 +536,7 @@ CREATE TABLE crucible_procedures (
 
 | Table | Visible to the engine |
 |---|---|
-| Episodes, fact sources | Episodic depth |
+| Episodes and their search data, fact sources | Episodic depth |
 | Entities, facts with at least one source | Semantic or episodic depth |
 | Procedures | Any authorized depth |
 | Packs, namespaces, role classes, predicates, trust ledger, trust grants | Always; the gate needs them |

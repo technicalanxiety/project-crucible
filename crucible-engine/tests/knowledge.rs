@@ -15,12 +15,13 @@ use sqlx::{Connection, PgConnection};
 use support::{app, authorize, declare_example, denied, example_seed, operator, owner};
 use uuid::Uuid;
 
-const TABLES: [&str; 5] = [
+const TABLES: [&str; 6] = [
     "crucible_procedures",
     "crucible_entities",
     "crucible_facts",
     "crucible_fact_sources",
     "crucible_episodes",
+    "crucible_episode_search",
 ];
 
 /// Declares a namespace, loads the example into it and returns its name.
@@ -102,15 +103,15 @@ async fn each_depth_shows_its_own_tables_and_only_in_its_namespace() {
         .clone();
     let mut app = app().await;
 
-    // Procedures, entities, facts, fact sources and episodes.
+    // In the order of TABLES.
     for (namespace, depth, expected) in [
-        (namespace.as_str(), "procedural", [1, 0, 0, 0, 0]),
-        (&namespace, "semantic", [1, 4, 3, 0, 0]),
-        (&namespace, "episodic", [1, 4, 3, 4, 3]),
-        (&namespace, "", [0; 5]),
-        (&namespace, "everything", [0; 5]),
-        (&empty, "episodic", [0; 5]),
-        ("", "episodic", [0; 5]),
+        (namespace.as_str(), "procedural", [1, 0, 0, 0, 0, 0]),
+        (&namespace, "semantic", [1, 4, 3, 0, 0, 0]),
+        (&namespace, "episodic", [1, 4, 3, 4, 3, 3]),
+        (&namespace, "", [0; 6]),
+        (&namespace, "everything", [0; 6]),
+        (&empty, "episodic", [0; 6]),
+        ("", "episodic", [0; 6]),
     ] {
         let mut transaction = app.begin().await.expect("begin");
         authorize(&mut transaction, namespace, depth).await;
@@ -118,9 +119,9 @@ async fn each_depth_shows_its_own_tables_and_only_in_its_namespace() {
         transaction.rollback().await.expect("rollback");
     }
     // With nothing authorized, before and after the settings have been used.
-    assert_eq!(rows(&mut app).await, [0; 5]);
+    assert_eq!(rows(&mut app).await, [0; 6]);
     let mut fresh = support::app().await;
-    assert_eq!(rows(&mut fresh).await, [0; 5]);
+    assert_eq!(rows(&mut fresh).await, [0; 6]);
 }
 
 #[tokio::test]
@@ -388,7 +389,7 @@ async fn roles_can_only_do_their_own_work() {
     let mut operator = operator().await;
     for statement in [
         "SELECT content FROM crucible_episodes",
-        "SELECT search FROM crucible_episodes",
+        "SELECT search FROM crucible_episode_search",
         "UPDATE crucible_episodes SET deleted_at = now()",
         "UPDATE crucible_facts SET supporting_episode_count = 100",
         "UPDATE crucible_facts SET statement = 'changed'",
@@ -422,4 +423,41 @@ async fn roles_can_only_do_their_own_work() {
         )
         .await
     );
+}
+
+#[tokio::test]
+#[ignore = "needs scripts/phase0/integration-test.sh"]
+async fn search_data_follows_its_episode() {
+    let namespace = loaded_namespace().await;
+    let mut owner = owner().await;
+    let mut found = async |change: &str, word: &str| -> i64 {
+        sqlx::query(change)
+            .bind(&namespace)
+            .execute(&mut owner)
+            .await
+            .expect(change);
+        sqlx::query_scalar(
+            "SELECT count(*) FROM crucible_episode_search
+             WHERE namespace = $1 AND search @@ plainto_tsquery('english', $2)",
+        )
+        .bind(&namespace)
+        .bind(word)
+        .fetch_one(&mut owner)
+        .await
+        .expect("search")
+    };
+    let nothing = "SELECT $1";
+    assert_eq!(found(nothing, "Northwind").await, 1);
+
+    let rewrite = "UPDATE crucible_episodes SET content = 'Southwind'
+                   WHERE namespace = $1 AND source_event_id = 'INC-101'";
+    assert_eq!(found(rewrite, "Northwind").await, 0);
+    assert_eq!(found(nothing, "Southwind").await, 1);
+
+    let delete = "UPDATE crucible_episodes SET deleted_at = now()
+                  WHERE namespace = $1 AND source_event_id = 'INC-101'";
+    assert_eq!(found(delete, "Southwind").await, 0);
+    let restore = "UPDATE crucible_episodes SET deleted_at = NULL
+                   WHERE namespace = $1 AND source_event_id = 'INC-101'";
+    assert_eq!(found(restore, "Southwind").await, 1);
 }

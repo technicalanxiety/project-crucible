@@ -8,8 +8,8 @@
 //! instead. docs/phase-2-plan.md records the cost and the alternative.
 //!
 //! Each query therefore does as little as possible for each match: it converts
-//! the search text once, in a subquery, and fetches names and text only for the
-//! best matches.
+//! the search text once, in a subquery, sorts only what ranking needs, and
+//! fetches names and text only for the best matches.
 
 use chrono::{DateTime, Utc};
 
@@ -113,8 +113,7 @@ async fn facts(
 ) -> Result<Vec<Candidate>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"WITH best AS MATERIALIZED (
-               SELECT id, subject_id, predicate, object_id, object_value, statement, valid_from,
-                      supporting_episode_count, independent_source_count, last_supported_at, pack,
+               SELECT id, valid_from, independent_source_count,
                       ts_rank(search, (SELECT $2::text::tsquery))::float8 AS text_match
                FROM crucible_facts
                WHERE namespace = $1 AND superseded_by IS NULL
@@ -122,26 +121,27 @@ async fn facts(
                ORDER BY text_match DESC, independent_source_count DESC, valid_from DESC, id
                LIMIT $3
            )
-           SELECT best.id, best.statement, best.predicate, best.valid_from,
-                  best.supporting_episode_count, best.independent_source_count,
-                  best.last_supported_at,
+           SELECT best.id, fact.statement, fact.predicate, best.valid_from,
+                  fact.supporting_episode_count, best.independent_source_count,
+                  fact.last_supported_at,
                   best.text_match AS "text_match!",
                   subject.name AS subject,
-                  coalesce(object.name, best.object_value) AS "object!",
+                  coalesce(object.name, fact.object_value) AS "object!",
                   (predicate.single_valued AND EXISTS (
                       SELECT 1 FROM crucible_facts other
                       WHERE other.namespace = $1 AND other.superseded_by IS NULL
-                          AND other.subject_id = best.subject_id
-                          AND other.predicate = best.predicate
+                          AND other.subject_id = fact.subject_id
+                          AND other.predicate = fact.predicate
                           AND other.id <> best.id
                   )) AS "contradicted!"
            FROM best
+           JOIN crucible_facts fact ON fact.namespace = $1 AND fact.id = best.id
            JOIN crucible_predicates predicate
-               ON predicate.pack = best.pack AND predicate.predicate = best.predicate
+               ON predicate.pack = fact.pack AND predicate.predicate = fact.predicate
            JOIN crucible_entities subject
-               ON subject.namespace = $1 AND subject.id = best.subject_id
+               ON subject.namespace = $1 AND subject.id = fact.subject_id
            LEFT JOIN crucible_entities object
-               ON object.namespace = $1 AND object.id = best.object_id
+               ON object.namespace = $1 AND object.id = fact.object_id
            ORDER BY best.text_match DESC, best.independent_source_count DESC,
                     best.valid_from DESC, best.id"#,
         namespace,
@@ -198,11 +198,11 @@ async fn episodes(
     let rows = sqlx::query_as!(
         Row,
         r#"WITH best AS MATERIALIZED (
-               SELECT id, ts_rank(search, (SELECT $2::text::tsquery))::float8 AS score
-               FROM crucible_episodes
-               WHERE namespace = $1 AND deleted_at IS NULL
-                   AND search @@ (SELECT $2::text::tsquery)
-               ORDER BY score DESC, occurred_at DESC, id
+               SELECT episode_id AS id,
+                      ts_rank(search, (SELECT $2::text::tsquery))::float8 AS score
+               FROM crucible_episode_search
+               WHERE namespace = $1 AND search @@ (SELECT $2::text::tsquery)
+               ORDER BY score DESC, occurred_at DESC, episode_id
                LIMIT $3
            )
            SELECT id, source, occurred_at, left(content, $4) AS "text!",

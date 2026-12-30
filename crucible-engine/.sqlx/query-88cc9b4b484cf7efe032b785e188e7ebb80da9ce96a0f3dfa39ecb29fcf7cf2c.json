@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH best AS MATERIALIZED (\n               SELECT id, valid_from, independent_source_count,\n                      ts_rank(search, (SELECT $2::text::tsquery))::float8 AS text_match\n               FROM crucible_facts\n               WHERE namespace = $1 AND superseded_by IS NULL\n                   AND search @@ (SELECT $2::text::tsquery)\n               ORDER BY text_match DESC, independent_source_count DESC, valid_from DESC, id\n               LIMIT $3\n           )\n           SELECT best.id, fact.statement, fact.predicate, best.valid_from,\n                  fact.supporting_episode_count, best.independent_source_count,\n                  fact.last_supported_at,\n                  best.text_match AS \"text_match!\",\n                  subject.name AS subject,\n                  coalesce(object.name, fact.object_value) AS \"object!\",\n                  (predicate.single_valued AND EXISTS (\n                      SELECT 1 FROM crucible_facts other\n                      WHERE other.namespace = $1 AND other.superseded_by IS NULL\n                          AND other.subject_id = fact.subject_id\n                          AND other.predicate = fact.predicate\n                          AND other.id <> best.id\n                  )) AS \"contradicted!\"\n           FROM best\n           JOIN crucible_facts fact ON fact.namespace = $1 AND fact.id = best.id\n           JOIN crucible_predicates predicate\n               ON predicate.pack = fact.pack AND predicate.predicate = fact.predicate\n           JOIN crucible_entities subject\n               ON subject.namespace = $1 AND subject.id = fact.subject_id\n           LEFT JOIN crucible_entities object\n               ON object.namespace = $1 AND object.id = fact.object_id\n           ORDER BY best.text_match DESC, best.independent_source_count DESC,\n                    best.valid_from DESC, best.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "statement",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "predicate",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "valid_from",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "supporting_episode_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "independent_source_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "last_supported_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "text_match!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 8,
+        "name": "subject",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "object!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "contradicted!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "88cc9b4b484cf7efe032b785e188e7ebb80da9ce96a0f3dfa39ecb29fcf7cf2c"
+}

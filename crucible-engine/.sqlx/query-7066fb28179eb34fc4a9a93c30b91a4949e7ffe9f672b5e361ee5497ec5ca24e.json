@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH best AS MATERIALIZED (\n               SELECT id, ts_rank(search, (SELECT $2::text::tsquery))::float8 AS score\n               FROM crucible_episodes\n               WHERE namespace = $1 AND deleted_at IS NULL\n                   AND search @@ (SELECT $2::text::tsquery)\n               ORDER BY score DESC, occurred_at DESC, id\n               LIMIT $3\n           )\n           SELECT id, source, occurred_at, left(content, $4) AS \"text!\",\n                  length(content) > $4 AS \"shortened!\", best.score AS \"score!\"\n           FROM best JOIN crucible_episodes USING (id)\n           ORDER BY best.score DESC, occurred_at DESC, id",
+  "query": "WITH best AS MATERIALIZED (\n               SELECT episode_id AS id,\n                      ts_rank(search, (SELECT $2::text::tsquery))::float8 AS score\n               FROM crucible_episode_search\n               WHERE namespace = $1 AND search @@ (SELECT $2::text::tsquery)\n               ORDER BY score DESC, occurred_at DESC, episode_id\n               LIMIT $3\n           )\n           SELECT id, source, occurred_at, left(content, $4) AS \"text!\",\n                  length(content) > $4 AS \"shortened!\", best.score AS \"score!\"\n           FROM best JOIN crucible_episodes USING (id)\n           ORDER BY best.score DESC, occurred_at DESC, id",
   "describe": {
     "columns": [
       {
@@ -51,5 +51,5 @@
       null
     ]
   },
-  "hash": "0700b7e56ea0e8c347919176e91a71621b10b86d55f5122e2693fdd3275ae965"
+  "hash": "7066fb28179eb34fc4a9a93c30b91a4949e7ffe9f672b5e361ee5497ec5ca24e"
 }
