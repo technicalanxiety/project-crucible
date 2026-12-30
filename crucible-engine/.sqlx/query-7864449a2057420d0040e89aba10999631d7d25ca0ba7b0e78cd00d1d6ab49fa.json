@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT default_min_trust_tier, declaration_artifact ->> 'authority' AS \"authority!\"\n               FROM crucible_role_classes WHERE pack = $1 AND role_class = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "default_min_trust_tier",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "authority!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "7864449a2057420d0040e89aba10999631d7d25ca0ba7b0e78cd00d1d6ab49fa"
+}

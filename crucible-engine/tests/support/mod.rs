@@ -34,6 +34,26 @@ pub async fn app() -> PgConnection {
     connect("CRUCIBLE_APP_DATABASE_URL").await
 }
 
+/// Connects as the operator's restricted role.
+pub async fn operator() -> PgConnection {
+    connect("CRUCIBLE_OPERATOR_DATABASE_URL").await
+}
+
+/// Runs a statement and returns whether PostgreSQL refused it for lack of
+/// permission. Panics if it fails for another reason.
+pub async fn denied(connection: &mut PgConnection, statement: &str) -> bool {
+    match sqlx::raw_sql(statement).execute(connection).await {
+        Ok(_) => false,
+        Err(error) => {
+            let code = error
+                .as_database_error()
+                .and_then(|error| error.code().map(|code| code.into_owned()));
+            assert_eq!(code.as_deref(), Some("42501"), "{statement}: {error}");
+            true
+        }
+    }
+}
+
 /// A name no other test uses, so tests can share one database.
 pub fn unique(prefix: &str) -> String {
     static NEXT: AtomicU32 = AtomicU32::new(0);

@@ -5,11 +5,11 @@ WORKDIR /build
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
-    cargo build --release --locked --package crucible-engine \
-    && cp target/release/crucible-engine /crucible-engine
+    cargo build --release --locked --bins \
+    && cp target/release/crucible-engine target/release/crucible-cli /
 
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
-COPY --from=build /crucible-engine /usr/local/bin/crucible-engine
+COPY --from=build /crucible-engine /crucible-cli /usr/local/bin/
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["crucible-engine"]

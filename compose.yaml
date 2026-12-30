@@ -21,6 +21,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER, see .env.example}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD, see .env.example}
       CRUCIBLE_APP_PASSWORD: ${CRUCIBLE_APP_PASSWORD:?set CRUCIBLE_APP_PASSWORD, see .env.example}
+      CRUCIBLE_OPERATOR_PASSWORD: ${CRUCIBLE_OPERATOR_PASSWORD:?set CRUCIBLE_OPERATOR_PASSWORD, see .env.example}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -65,6 +66,25 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+
+  # Operator commands. Not part of the running stack:
+  #   docker compose run --rm operator --help
+  operator:
+    profiles: [operator]
+    build: *engine-build
+    image: *engine-image
+    entrypoint: ["crucible-cli"]
+    command: ["--help"]
+    environment:
+      DATABASE_URL: postgres://crucible_operator:${CRUCIBLE_OPERATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      CRUCIBLE_GATE_CONFIG: /etc/crucible/gate.toml
+    volumes:
+      - ./config/gate.toml:/etc/crucible/gate.toml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   ollama:
     image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5

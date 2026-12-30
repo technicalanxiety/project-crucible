@@ -1,0 +1,48 @@
+# An example declaration: one pack with its role classes, predicates and
+# namespaces. Apply it with:
+#   docker compose run --rm -T operator declare - --operator <your name> \
+#       < config/examples/incident-response.toml
+
+[pack]
+name = "incident-response"
+description = "Running services and handling their incidents"
+
+[[role_class]]
+name = "reader"
+minimum_trust_tier = "unverified"
+authority = "Reads operational memory. Makes no changes to any system."
+
+[[role_class]]
+name = "responder"
+minimum_trust_tier = "corroborated"
+authority = "On call for production. May act on what it reads."
+
+[[predicate]]
+name = "depends_on"
+description = "The subject stops working properly without the value"
+single_valued = false
+
+[[predicate]]
+name = "owned_by"
+description = "The team that answers for the subject"
+single_valued = true
+
+[[namespace]]
+name = "incidents"
+sensitivity = "high"
+sensitivity_reason = "Incident records name customers and describe weaknesses that may still exist"
+
+[namespace.floors]
+episodic = { minimum = 0.85, reason = "Raw incident notes can contain customer details" }
+semantic = { minimum = 0.65, reason = "Facts drawn from incidents still reveal weaknesses" }
+procedural = { minimum = 0.40, reason = "Runbooks describe internal systems" }
+
+[[namespace]]
+name = "service-catalog"
+sensitivity = "low"
+sensitivity_reason = "Published to everyone in the organization already"
+
+[namespace.floors]
+episodic = { minimum = 0.80, reason = "Change records name the people involved" }
+semantic = { minimum = 0.60, reason = "Wrong ownership data sends work to the wrong team" }
+procedural = { minimum = 0.0, reason = "How-to guides are meant for anyone" }

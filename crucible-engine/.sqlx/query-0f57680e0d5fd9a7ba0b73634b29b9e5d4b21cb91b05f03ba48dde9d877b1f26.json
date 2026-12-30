@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crucible_role_classes\n                 (pack, role_class, default_min_trust_tier, declared_by, declaration_artifact)\n             VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f57680e0d5fd9a7ba0b73634b29b9e5d4b21cb91b05f03ba48dde9d877b1f26"
+}

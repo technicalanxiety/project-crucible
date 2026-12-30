@@ -6,6 +6,8 @@ pub mod db;
 
 pub mod gate;
 
+pub mod operator;
+
 pub mod health;
 
 pub mod migrate;

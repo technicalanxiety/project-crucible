@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sensitivity_class, min_confidence_episodic, min_confidence_semantic,\n                    min_confidence_procedural, governing_pack, declaration_artifact\n             FROM crucible_namespaces WHERE namespace = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sensitivity_class",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "min_confidence_episodic",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 2,
+        "name": "min_confidence_semantic",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 3,
+        "name": "min_confidence_procedural",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 4,
+        "name": "governing_pack",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "declaration_artifact",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "30ed8b96397ba96b79573cdb7da32905b48b638bff29902f354b84909010f640"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crucible_predicates\n                 (pack, predicate, description, single_valued, declared_by)\n             VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f459b9b10d3160bbba7a2558fffd87bd69d60fe6900512f6e1991c4d2621e721"
+}

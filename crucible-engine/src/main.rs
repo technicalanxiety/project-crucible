@@ -4,6 +4,7 @@ use std::{net::SocketAddr, path::PathBuf, process::ExitCode, time::Duration};
 
 use clap::{Args, Parser, Subcommand};
 use crucible_engine::{
+    db::ConnectError,
     gate::{GateConfig, GateConfigError},
     health::{HealthProbeError, health_router, probe_health},
     migrate::{MIGRATOR, MigrationError, apply_migrations},
@@ -103,7 +104,9 @@ impl EngineError {
             Self::InvalidUrl
             | Self::GateConfig(_)
             | Self::MissingDatabaseUrl
-            | Self::Migration(MigrationError::InvalidUrl) => ExitCode::from(EXIT_CONFIGURATION),
+            | Self::Migration(MigrationError::Connect(ConnectError::InvalidUrl(_))) => {
+                ExitCode::from(EXIT_CONFIGURATION)
+            }
             _ => ExitCode::FAILURE,
         }
     }

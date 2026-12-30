@@ -120,7 +120,8 @@ new_test_project() {
     export POSTGRES_DB=crucible_test POSTGRES_USER=crucible_owner CRUCIBLE_HTTP_PORT=0
     POSTGRES_PASSWORD="$(random_hex 16)"
     CRUCIBLE_APP_PASSWORD="$(random_hex 16)"
-    export POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD
+    CRUCIBLE_OPERATOR_PASSWORD="$(random_hex 16)"
+    export POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD CRUCIBLE_OPERATOR_PASSWORD
     TEST_PROJECT="crucible-test-$$-$(random_hex 4)"
 }
 
@@ -136,8 +137,8 @@ build_images() {
     fi
 }
 
-# Starts an isolated PostgreSQL and exports DATABASE_URL (owner) and
-# CRUCIBLE_APP_DATABASE_URL (engine role).
+# Starts an isolated PostgreSQL and exports DATABASE_URL (owner),
+# CRUCIBLE_APP_DATABASE_URL (engine role) and CRUCIBLE_OPERATOR_DATABASE_URL.
 start_test_database() {
     local address
     TEST_PORT_FILE="$REPO_ROOT/compose.test.yaml"
@@ -147,6 +148,7 @@ start_test_database() {
     address="$(test_compose port postgres 5432)"
     export DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$address/$POSTGRES_DB"
     export CRUCIBLE_APP_DATABASE_URL="postgres://crucible_app:$CRUCIBLE_APP_PASSWORD@$address/$POSTGRES_DB"
+    export CRUCIBLE_OPERATOR_DATABASE_URL="postgres://crucible_operator:$CRUCIBLE_OPERATOR_PASSWORD@$address/$POSTGRES_DB"
 }
 
 # Schema without SQLx's own table or the random \restrict tokens in each dump.

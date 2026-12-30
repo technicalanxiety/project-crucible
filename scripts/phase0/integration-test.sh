@@ -32,7 +32,7 @@ for class in DDL WRITE; do
 done
 grep -q "AUDIT: OBJECT,.*,READ,SELECT,TABLE,public.crucible_episodes" "$WORK_DIR/postgres.log" ||
     fail "no pgAudit entry for reading episodes in the PostgreSQL log"
-for password in "$POSTGRES_PASSWORD" "$CRUCIBLE_APP_PASSWORD"; do
+for password in "$POSTGRES_PASSWORD" "$CRUCIBLE_APP_PASSWORD" "$CRUCIBLE_OPERATOR_PASSWORD"; do
     if grep -Fq "$password" "$WORK_DIR/postgres.log"; then
         fail "a database password appears in the PostgreSQL log"
     fi
