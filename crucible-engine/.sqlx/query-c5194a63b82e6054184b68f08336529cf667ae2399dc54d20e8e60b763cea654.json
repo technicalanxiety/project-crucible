@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH best AS MATERIALIZED (\n               SELECT id, ts_rank(search, (SELECT $2::text::tsquery))::float8 AS score\n               FROM crucible_procedures\n               WHERE namespace = $1 AND search @@ (SELECT $2::text::tsquery)\n               ORDER BY score DESC, created_at DESC, id\n               LIMIT $3\n           )\n           SELECT id, name, created_at, left(body, $4) AS \"text!\",\n                  length(body) > $4 AS \"shortened!\", best.score AS \"score!\"\n           FROM best JOIN crucible_procedures USING (id)\n           ORDER BY best.score DESC, created_at DESC, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "text!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "shortened!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "score!",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "c5194a63b82e6054184b68f08336529cf667ae2399dc54d20e8e60b763cea654"
+}

@@ -13,3 +13,5 @@ pub mod health;
 pub mod migrate;
 
 pub mod telemetry;
+
+pub mod think;

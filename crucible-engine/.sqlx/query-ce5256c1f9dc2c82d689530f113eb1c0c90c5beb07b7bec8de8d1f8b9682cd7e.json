@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT replace(plainto_tsquery('english', $1)::text, '&', '|') AS \"query!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "query!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ce5256c1f9dc2c82d689530f113eb1c0c90c5beb07b7bec8de8d1f8b9682cd7e"
+}

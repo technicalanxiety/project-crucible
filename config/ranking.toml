@@ -1,0 +1,19 @@
+# How crucible_think orders and limits what it returns. The engine reads this
+# file when it starts and refuses to start if anything is missing or unknown.
+
+# Best text matches of each kind to consider: procedures, facts and episodes.
+candidates_per_kind = 100
+
+# Limits on one package.
+max_items = 20
+max_characters = 24000
+# Longer procedures and episodes are cut here and marked as shortened.
+max_item_characters = 8000
+
+# A fact's score is its text match, raised by this share for each independent
+# source after the first, up to the number of sources counted.
+independent_source_bonus = 0.25
+max_counted_sources = 5
+
+# A contradicted fact's score is multiplied by this.
+contradiction_factor = 0.5

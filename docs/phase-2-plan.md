@@ -22,8 +22,8 @@ This is the working plan for Phase 2 and the only place its status is tracked. T
 | 2 | Operator role and declaration commands | Done |
 | 3 | Trust grants | Done |
 | 4 | Facts and procedures, with a seed command | Done |
-| 5 | Search, ranking, package and receipt | Next |
-| 6 | Audit log | Not started |
+| 5 | Search, ranking, package and receipt | Done |
+| 6 | Audit log | Next |
 | 7 | MCP endpoint | Not started |
 | 8 | Proof that the gate filters, and measurements | Not started |
 
@@ -107,6 +107,8 @@ I tested this on 2026-12-30 with 100,000 rows. PostgreSQL won't use a text-searc
 | A namespace of 1,000 rows | 0.9 ms | not measured |
 
 The time grows with the size of the namespace. Phase 2 starts with the plain query, because the database then enforces access with no extra code to trust. If Step 5 misses its target, search moves into a database function that applies the same authorization check itself. The prototype of that function returned nothing at procedural depth or with nothing authorized.
+
+**What happened in Step 5.** The first version missed the target: 13 ms for a semantic request and 49 ms for an episodic one, where the question's common words matched almost every row. The missing index wasn't the reason, because an index doesn't help when everything matches. The queries converted the search text again for every row, and prepared the text of every match instead of only the best. Fixing both brought the medians to 7.4 ms and 18 ms, so the restricted function isn't needed.
 
 ## Steps
 

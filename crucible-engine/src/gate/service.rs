@@ -224,11 +224,13 @@ async fn open_access(
     depth: Depth,
 ) -> Result<AuthorizedRead, LookupError> {
     let mut transaction = pool.begin_with("BEGIN READ ONLY").await?;
-    // The last argument limits both settings to this transaction, so a pooled
-    // connection cannot carry them into another request.
+    // The last argument limits these settings to this transaction, so a pooled
+    // connection cannot carry them into another request. The time limit stops a
+    // slow read from holding a connection.
     sqlx::query!(
         "SELECT set_config('crucible.authorized_namespace', $1, true) AS namespace,
-                set_config('crucible.authorized_depth', $2, true) AS depth",
+                set_config('crucible.authorized_depth', $2, true) AS depth,
+                set_config('statement_timeout', '2s', true) AS timeout",
         namespace,
         depth.as_str(),
     )

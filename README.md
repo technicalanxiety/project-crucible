@@ -470,7 +470,7 @@ Every link includes the namespace, so nothing can refer to something in another 
 
 **Support.** A fact's sources are the undeleted episodes linked to it. Two sources are independent if they come from different principals or, where no principal is recorded, from different source systems. The same principal repeating itself adds an episode but no independence. Source names are supplied by whoever recorded the episode, so this is only as reliable as they are.
 
-**Contradiction.** Two current facts contradict each other if they share a subject and a single-valued predicate but have different values. Both are returned and both are flagged. Crucible does not pick a winner.
+**Contradiction.** Two current facts contradict each other if they share a subject and a single-valued predicate but have different values. Neither is hidden and both are flagged. Crucible does not pick a winner.
 
 ### Procedures
 
@@ -556,7 +556,7 @@ Checks run in this order: access token, browser origin, principal headers, rate 
 
 It returns a package and a confidence receipt. A gate rejection is a normal result, with an empty package and a receipt, not a protocol error.
 
-Each item in the package has a `kind` (`procedure`, `fact` or `episode`), the `depth` it belongs to, its `id` and its text. `truncated` says whether matching items were left out. The limits and ranking weights live in `config/ranking.toml`, which is checked at startup like the gate's rules.
+Each item in the package has a `kind` (`procedure`, `fact` or `episode`), the `depth` it belongs to, its `id` and its text. Long procedures and episodes are cut and marked `shortened`. `truncated` says whether matching items were left out. The limits and ranking weights live in `config/ranking.toml`, which is checked at startup like the gate's rules.
 
 `crucible_learn` arrives in Phase 3.
 
