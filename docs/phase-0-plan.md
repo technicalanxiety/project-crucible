@@ -16,7 +16,7 @@ This is the working plan for Phase 0 and the only place its status is tracked. [
 | 3 | Database image, roles and migrations | Done |
 | 4 | Isolated database tests | Done |
 | 5 | Full local stack | Done |
-| 6 | One validation command and CI | Next |
+| 6 | One validation command and CI | Local checks pass; CI not yet run on GitHub |
 
 ## How the work runs
 
@@ -112,7 +112,7 @@ This is the working plan for Phase 0 and the only place its status is tracked. [
 
 ### Step 6: One validation command and CI
 
-- `scripts/phase0/validate.sh` runs, in order: tool versions, dependency checker and its tests, formatting, locked build, Clippy, Rust tests, Compose and Caddyfile validation, database tests, and the stack smoke test. It stops at the first failure and prints `FAILED [stage] description`.
+- `scripts/phase0/validate.sh` runs, in order: tool versions, dependency checker and its tests, formatting, locked build, Clippy, Rust tests, then the database harness check and the stack smoke test at the same time. The smoke test also validates the Compose file and Caddyfile. It stops at the first failure and prints `FAILED [stage]`.
 - `.github/workflows/phase0.yml` runs on pushes to `main` and on pull requests, with read-only permissions and actions pinned to commit SHAs.
   - `rust-quality`: dependency checker and its tests, formatting, build, Clippy, tests.
   - `database`: `integration-test.sh`, after `rust-quality` passes.

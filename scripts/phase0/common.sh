@@ -31,10 +31,16 @@ require() {
 # Runs on every exit. Keeps the original status, and reports a cleanup failure
 # as the result only when everything else succeeded.
 on_exit() {
-    local status=$?
+    local status=$? job
     trap - EXIT
     trap '' INT TERM
     set +e
+    # Scripts that run stages in parallel use job control, so each job is its own
+    # process group. Interrupting it lets it clean up after itself.
+    for job in $(jobs -p); do
+        kill -INT -- "-$job" 2>/dev/null
+    done
+    wait
     if [ "$status" -ne 0 ] && [ -n "$CURRENT_STAGE" ]; then
         printf 'FAILED [%s] exit status %s\n' "$CURRENT_STAGE" "$status" >&2
         [ -n "$TEST_PROJECT" ] && test_compose logs --no-color --tail 40 >&2
