@@ -1,6 +1,6 @@
 # Phase 1 Plan: Schema and Confidence Gate
 
-**Status: approved 2026-12-30, in progress.**
+**Status: complete 2026-12-30.**
 
 This is the working plan for Phase 1 and the only place its status is tracked. The specification is [README.md](../README.md). Phase 0 is recorded in [phase-0-plan.md](phase-0-plan.md).
 
@@ -22,7 +22,7 @@ This is the working plan for Phase 1 and the only place its status is tracked. T
 | 3 | Episodes with row-level security | Done |
 | 4 | Gate rules | Done |
 | 5 | Gate connected to the database | Done |
-| 6 | End-to-end proof and measurements | Next |
+| 6 | End-to-end proof and measurements | Done |
 
 Steps run as in Phase 0: in order, each ending with its checks passing, this table updated and one commit to `main`.
 
@@ -157,12 +157,15 @@ Decisions marked **†** change or fill a gap in the current specification. Step
 
 ## Measurements
 
-Taken with `scripts/phase0/measure.sh`: 100,000 episodes in 10 namespaces, 2,000 samples each. The first row ran the same benchmark in a Linux container next to PostgreSQL, in Docker's virtual machine on a Mac.
+Taken with `scripts/phase0/measure.sh`: 100,000 episodes in 10 namespaces, 2,000 samples each. The GitHub row is the one that matches the target's conditions. The container row ran the same benchmark in a Linux container next to PostgreSQL, in Docker's virtual machine on a Mac.
 
 | Where | Gate median | Gate p99 | Read 50 episodes, median | Same read without row-level security | Row-level security cost |
 |---|---|---|---|---|---|
+| [GitHub, Ubuntu 24.04](https://github.com/technicalanxiety/project-crucible/actions/runs/52706113637) | 0.40 ms | 0.53 ms | 0.139 ms | 0.134 ms | 3.9% |
 | Linux container, 2 runs | 0.29 ms | 0.99 and 0.90 ms | 0.19 ms | 0.19 ms | none measurable |
 | Mac host, database in Docker | 1.69 ms | 3.39 ms | 15.5 ms | 15.5 ms | none measurable |
+
+Both targets are met. Row-level security is close to its 5% limit on GitHub: about 5 µs on a very short query, from a single run. Measure again when Phase 2 adds policies.
 
 The targets apply to the engine and database on the same Linux host. On the Mac, every query also crosses into Docker's virtual machine, so `measure.sh` reports the gate target as missed there.
 
