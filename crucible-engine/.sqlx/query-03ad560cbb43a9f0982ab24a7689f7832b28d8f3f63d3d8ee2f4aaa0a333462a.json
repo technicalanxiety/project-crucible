@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT set_config('crucible.authorized_namespace', $1, true) AS namespace,\n                set_config('crucible.authorized_depth', $2, true) AS depth",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "namespace",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "depth",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "03ad560cbb43a9f0982ab24a7689f7832b28d8f3f63d3d8ee2f4aaa0a333462a"
+}

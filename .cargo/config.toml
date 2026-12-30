@@ -1,0 +1,5 @@
+# SQL is checked at compile time against crucible-engine/.sqlx, never against
+# whatever database DATABASE_URL happens to name. After changing a query, run
+# scripts/phase0/migrate.sh prepare.
+[env]
+SQLX_OFFLINE = "true"

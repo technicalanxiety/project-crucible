@@ -14,6 +14,9 @@ start_test_database
 
 verify_migrations
 
+stage queries "Check that the recorded query metadata matches the schema"
+sqlx_prepare --check || fail "query metadata is out of date; run scripts/phase0/migrate.sh prepare"
+
 stage fixture "Load the fixture"
 test_compose exec -T postgres psql --quiet --single-transaction -v ON_ERROR_STOP=1 \
     -U "$POSTGRES_USER" -d "$POSTGRES_DB" <"$FIXTURE" >&2

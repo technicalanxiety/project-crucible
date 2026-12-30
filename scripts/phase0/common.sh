@@ -97,6 +97,12 @@ sqlx_migrate() {
     "$SQLX" migrate "$action" --source "$MIGRATIONS" "$@"
 }
 
+# Records or checks the query metadata used to check SQL at compile time.
+sqlx_prepare() {
+    (cd "$REPO_ROOT/crucible-engine" &&
+        PATH="$(dirname "$SQLX"):$PATH" cargo sqlx prepare "$@" -- --all-targets)
+}
+
 # --- Throwaway test projects ------------------------------------------------
 
 # Ignores .env, so a developer's local settings cannot change test results.

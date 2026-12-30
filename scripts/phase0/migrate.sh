@@ -11,6 +11,7 @@ Usage: scripts/phase0/migrate.sh <command>
   run         Apply all pending migrations
   revert      Revert the latest applied migration
   verify      Test the migrations against a throwaway database
+  prepare     Record query metadata after changing SQL in the engine
 
 info, run and revert act on the database in DATABASE_URL.
 TEXT
@@ -44,6 +45,16 @@ verify)
     start_test_database
     verify_migrations
     echo "Migrations verified." >&2
+    ;;
+prepare)
+    [ $# -eq 0 ] || usage
+    require docker cargo
+    find_sqlx
+    stage database "Start a throwaway PostgreSQL"
+    start_test_database
+    stage prepare "Apply the migrations and record query metadata"
+    sqlx_migrate run
+    sqlx_prepare
     ;;
 *) usage ;;
 esac

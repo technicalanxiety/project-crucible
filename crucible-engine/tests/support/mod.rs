@@ -3,6 +3,8 @@
 // Each test file uses a different part of this module.
 #![allow(dead_code)]
 
+pub mod gate;
+
 use std::{
     env, process,
     sync::atomic::{AtomicU32, Ordering},
@@ -85,7 +87,7 @@ pub async fn add_episode(owner: &mut PgConnection, namespace: &str) -> Uuid {
     sqlx::query_scalar(
         "INSERT INTO crucible_episodes
              (namespace, source, content, content_hash, occurred_at, ingestion_mode)
-         VALUES ($1, 'test', 'content', 'hash', now(), 'user_authored_seed')
+         VALUES ($1, 'test', 'test episode content', 'hash', now(), 'user_authored_seed')
          RETURNING id",
     )
     .bind(namespace)
@@ -100,4 +102,36 @@ pub async fn visible_episodes(connection: &mut PgConnection) -> Vec<Uuid> {
         .fetch_all(connection)
         .await
         .expect("read episodes")
+}
+
+/// Adds a role class to a pack and returns its name.
+pub async fn declare_role(owner: &mut PgConnection, pack: &str, minimum_tier: &str) -> String {
+    let role = unique("role");
+    sqlx::query(
+        r#"INSERT INTO crucible_role_classes
+               (pack, role_class, default_min_trust_tier, declared_by, declaration_artifact)
+           VALUES ($1, $2, $3, 'test', '{"authority": "test"}')"#,
+    )
+    .bind(pack)
+    .bind(&role)
+    .bind(minimum_tier)
+    .execute(owner)
+    .await
+    .expect("declare role class");
+    role
+}
+
+/// Records an agent in the trust ledger and returns its ID.
+pub async fn record_agent(owner: &mut PgConnection, tier: &str) -> String {
+    let principal = unique("agent");
+    sqlx::query(
+        "INSERT INTO crucible_principal_trust (principal_id, principal_type, trust_tier)
+         VALUES ($1, 'agent', $2)",
+    )
+    .bind(&principal)
+    .bind(tier)
+    .execute(owner)
+    .await
+    .expect("record principal");
+    principal
 }

@@ -21,8 +21,8 @@ This is the working plan for Phase 1 and the only place its status is tracked. T
 | 2 | Registry tables | Done |
 | 3 | Episodes with row-level security | Done |
 | 4 | Gate rules | Done |
-| 5 | Gate connected to the database | Next |
-| 6 | End-to-end proof and measurements | Not started |
+| 5 | Gate connected to the database | Done |
+| 6 | End-to-end proof and measurements | Next |
 
 Steps run as in Phase 0: in order, each ending with its checks passing, this table updated and one commit to `main`.
 
