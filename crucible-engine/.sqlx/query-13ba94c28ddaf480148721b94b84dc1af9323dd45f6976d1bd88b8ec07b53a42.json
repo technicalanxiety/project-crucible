@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.principal_id, (item ->> 'id')::uuid AS \"item!\", min(a.occurred_at) AS \"at!\"\n               FROM crucible_audit_log a CROSS JOIN LATERAL jsonb_array_elements(a.items) AS item\n               WHERE a.principal_id = ANY($2) AND a.namespace = $1 AND a.action = 'read'\n               GROUP BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "item!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "13ba94c28ddaf480148721b94b84dc1af9323dd45f6976d1bd88b8ec07b53a42"
+}

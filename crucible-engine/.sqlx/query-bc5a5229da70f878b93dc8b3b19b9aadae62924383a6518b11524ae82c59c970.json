@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT episode_id, subject, subject_type, predicate, object, object_type, object_value\n             FROM crucible_stated_facts WHERE namespace = $1 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "episode_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subject",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "subject_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "predicate",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "object",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "object_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "object_value",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "bc5a5229da70f878b93dc8b3b19b9aadae62924383a6518b11524ae82c59c970"
+}

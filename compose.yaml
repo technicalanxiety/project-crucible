@@ -22,6 +22,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD, see .env.example}
       CRUCIBLE_APP_PASSWORD: ${CRUCIBLE_APP_PASSWORD:?set CRUCIBLE_APP_PASSWORD, see .env.example}
       CRUCIBLE_OPERATOR_PASSWORD: ${CRUCIBLE_OPERATOR_PASSWORD:?set CRUCIBLE_OPERATOR_PASSWORD, see .env.example}
+      CRUCIBLE_CALIBRATOR_PASSWORD: ${CRUCIBLE_CALIBRATOR_PASSWORD:?set CRUCIBLE_CALIBRATOR_PASSWORD, see .env.example}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -70,6 +71,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+
+  # Accepts stated facts and calculates earned trust, every five minutes. To do
+  # it right away:
+  #   docker compose run --rm calibrator calibrate --once
+  calibrator:
+    build: *engine-build
+    image: *engine-image
+    command: ["calibrate"]
+    environment:
+      DATABASE_URL: postgres://crucible_calibrator:${CRUCIBLE_CALIBRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   # Operator commands. Not part of the running stack:
   #   docker compose run --rm operator --help

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, s.name AS subject, f.predicate, o.name AS \"object?\", f.object_value,\n                      f.superseded_by\n               FROM crucible_facts f\n               JOIN crucible_entities s ON s.id = f.subject_id\n               LEFT JOIN crucible_entities o ON o.id = f.object_id\n               WHERE f.namespace = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subject",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "predicate",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "object?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "object_value",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "superseded_by",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c30a4216953696b8c29debf623ef87887efe5c3f92661348f4e9d70726ff91d8"
+}

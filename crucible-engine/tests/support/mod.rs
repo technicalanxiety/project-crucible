@@ -49,6 +49,11 @@ pub async fn operator() -> PgConnection {
     connect("CRUCIBLE_OPERATOR_DATABASE_URL").await
 }
 
+/// Connects as calibration's restricted role.
+pub async fn calibrator() -> PgConnection {
+    connect("CRUCIBLE_CALIBRATOR_DATABASE_URL").await
+}
+
 /// Runs a statement and returns whether PostgreSQL refused it for lack of
 /// permission. Panics if it fails for another reason.
 pub async fn denied(connection: &mut PgConnection, statement: &str) -> bool {

@@ -116,13 +116,13 @@ impl Fact {
 
     /// The fact in words, for search and display.
     fn statement(&self) -> String {
-        format!(
-            "{} {} {}",
-            self.subject,
-            self.predicate.replace('_', " "),
-            self.text()
-        )
+        fact_statement(&self.subject, &self.predicate, self.text())
     }
+}
+
+/// A fact in words, the same wherever it came from.
+pub(crate) fn fact_statement(subject: &str, predicate: &str, object: &str) -> String {
+    format!("{subject} {} {object}", predicate.replace('_', " "))
 }
 
 impl Seed {

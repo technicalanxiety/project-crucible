@@ -4,6 +4,8 @@ pub mod api;
 
 pub mod audit;
 
+pub mod calibrate;
+
 pub mod ollama;
 
 pub mod db;

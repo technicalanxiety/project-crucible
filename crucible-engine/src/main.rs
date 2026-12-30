@@ -5,7 +5,8 @@ use std::{net::SocketAddr, path::PathBuf, process::ExitCode, time::Duration};
 use clap::{Args, Parser, Subcommand};
 use crucible_engine::{
     api::{AccessToken, InvalidToken, Limits, router},
-    db::{ConnectError, InvalidDatabaseUrl, MIN_CONNECTIONS, create_pool},
+    calibrate::{CalibrateError, Changes, calibrate},
+    db::{ConnectError, InvalidDatabaseUrl, MIN_CONNECTIONS, connect, create_pool},
     gate::{Gate, GateConfig, GateConfigError},
     health::{HealthProbeError, probe_health},
     learn::Recorder,
@@ -23,6 +24,9 @@ use tokio::{
 
 const EXECUTABLE_NAME: &str = "crucible-engine";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// How long `calibrate --once` waits for another calibration to finish.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Exit code for invalid configuration, matching clap's usage-error code.
 const EXIT_CONFIGURATION: u8 = 2;
@@ -45,6 +49,16 @@ enum Mode {
     Serve(ServeArgs),
     /// Apply pending migrations to the database in DATABASE_URL
     Migrate,
+    /// Accept the stated facts that trusted sources support, every few minutes.
+    /// Needs DATABASE_URL with the crucible_calibrator role
+    Calibrate {
+        /// Calibrate once and exit
+        #[arg(long)]
+        once: bool,
+        /// Time between calibrations
+        #[arg(long, default_value_t = 300, value_parser = clap::value_parser!(u64).range(1..=86_400))]
+        interval_seconds: u64,
+    },
     /// Check that a running engine is healthy
     Healthcheck {
         /// Full URL of the health endpoint
@@ -101,6 +115,8 @@ enum EngineError {
         address: SocketAddr,
         source: std::io::Error,
     },
+    #[error("could not listen for signals: {0}")]
+    Signals(std::io::Error),
     #[error("HTTP service failed: {0}")]
     Serve(std::io::Error),
     #[error("could not create the HTTP client")]
@@ -109,6 +125,10 @@ enum EngineError {
     MissingVariable(&'static str),
     #[error(transparent)]
     Migration(#[from] MigrationError),
+    #[error(transparent)]
+    Connect(#[from] ConnectError),
+    #[error(transparent)]
+    Calibrate(#[from] CalibrateError),
     #[error("health check failed: {0}")]
     Health(#[from] HealthProbeError),
     #[error("Ollama check failed: {0}")]
@@ -124,6 +144,7 @@ impl EngineError {
             | Self::DatabaseUrl(_)
             | Self::Token(_)
             | Self::MissingVariable(_)
+            | Self::Connect(ConnectError::InvalidUrl(_))
             | Self::Migration(MigrationError::Connect(ConnectError::InvalidUrl(_))) => {
                 ExitCode::from(EXIT_CONFIGURATION)
             }
@@ -161,6 +182,24 @@ async fn run(mode: Mode) -> Result<(), EngineError> {
             println!("Database migrations are up to date");
             Ok(())
         }
+        Mode::Calibrate {
+            once,
+            interval_seconds,
+        } => {
+            let url = secret("DATABASE_URL")?;
+            if !once {
+                return keep_calibrating(&url, Duration::from_secs(interval_seconds)).await;
+            }
+            let changes = calibrate_once(&url, PATIENCE).await?;
+            println!(
+                "Calibrated: {} new records, {} facts accepted, evidence +{} -{}",
+                changes.records,
+                changes.facts_accepted,
+                changes.evidence_added,
+                changes.evidence_removed
+            );
+            Ok(())
+        }
         Mode::Healthcheck { url, timeout_ms } => {
             let health = probe_health(&parse_url(&url)?, Duration::from_millis(timeout_ms)).await?;
             println!("{} {} is healthy", health.service, health.version);
@@ -179,6 +218,50 @@ async fn run(mode: Mode) -> Result<(), EngineError> {
     }
 }
 
+async fn calibrate_once(url: &str, patience: Duration) -> Result<Changes, EngineError> {
+    let mut connection = connect(url, "crucible-calibrator").await?;
+    Ok(calibrate(&mut connection, patience).await?)
+}
+
+/// Calibrates until told to stop. A failure is logged and tried again next
+/// time, except one that only a change of configuration can fix.
+async fn keep_calibrating(url: &str, interval: Duration) -> Result<(), EngineError> {
+    let stop = shutdown_signal().map_err(EngineError::Signals)?;
+    tracing::info!(
+        event = "calibrating",
+        interval_seconds = interval.as_secs(),
+        "calibrating until stopped"
+    );
+    let work = async {
+        loop {
+            match calibrate_once(url, Duration::ZERO).await {
+                Ok(_) => {}
+                Err(error @ EngineError::Connect(ConnectError::InvalidUrl(_))) => return error,
+                Err(error) => tracing::error!(event = "calibration_failed", %error),
+            }
+            tokio::time::sleep(interval).await;
+        }
+    };
+    // Stopping part way undoes only the namespace in progress.
+    tokio::select! {
+        error = work => Err(error),
+        () = stop => Ok(()),
+    }
+}
+
+/// Completes when the process is asked to stop.
+fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        let signal = tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            _ = interrupt.recv() => "SIGINT",
+        };
+        tracing::info!(event = "shutdown", signal, "shutting down");
+    })
+}
+
 async fn serve(args: ServeArgs) -> Result<(), EngineError> {
     // Anything wrong here must stop the engine from starting.
     let gate_config = GateConfig::load(&args.gate_config)?;
@@ -190,8 +273,7 @@ async fn serve(args: ServeArgs) -> Result<(), EngineError> {
     let thinker = Thinker::new(gate, ranking, pool);
 
     // Handlers are installed before listening so an early signal still shuts down cleanly.
-    let mut terminate = signal(SignalKind::terminate()).map_err(EngineError::Serve)?;
-    let mut interrupt = signal(SignalKind::interrupt()).map_err(EngineError::Serve)?;
+    let stop = shutdown_signal().map_err(EngineError::Signals)?;
 
     let listen_error = |source| EngineError::Listen {
         address: args.listen,
@@ -205,13 +287,7 @@ async fn serve(args: ServeArgs) -> Result<(), EngineError> {
         listener,
         router(thinker, recorder, token, Limits::default()),
     )
-    .with_graceful_shutdown(async move {
-        let signal = tokio::select! {
-            _ = terminate.recv() => "SIGTERM",
-            _ = interrupt.recv() => "SIGINT",
-        };
-        tracing::info!(event = "shutdown", signal, "shutting down");
-    })
+    .with_graceful_shutdown(stop)
     .await
     .map_err(EngineError::Serve)
 }

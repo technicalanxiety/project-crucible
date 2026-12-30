@@ -12,7 +12,7 @@ new_test_project
 work_dir
 test_compose config --quiet
 for variable in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD CRUCIBLE_APP_PASSWORD \
-    CRUCIBLE_OPERATOR_PASSWORD CRUCIBLE_API_TOKEN; do
+    CRUCIBLE_OPERATOR_PASSWORD CRUCIBLE_CALIBRATOR_PASSWORD CRUCIBLE_API_TOKEN; do
     if (unset "$variable" && test_compose config --quiet) 2>"$WORK_DIR/missing.log"; then
         fail "Compose accepted a missing $variable"
     fi
@@ -26,7 +26,7 @@ stage stack-build "Build the images"
 build_images postgres engine
 
 stage stack-start "Start every service and wait until all are healthy"
-test_compose --progress quiet up --detach --wait --wait-timeout 180 caddy ollama >&2
+test_compose --progress quiet up --detach --wait --wait-timeout 180 caddy ollama calibrator >&2
 
 stage stack-proxy "Compare the engine's health response directly and through Caddy"
 address="$(test_compose port caddy 8080)"
@@ -34,10 +34,19 @@ direct="$(test_compose exec -T caddy curl -fsS --max-time 10 http://engine:8080/
 proxied="$(curl -fsS --max-time 10 "http://$address/health")"
 [ -n "$direct" ] && [ "$direct" = "$proxied" ] || fail "responses differ: direct '$direct', through Caddy '$proxied'"
 [[ "$address" == 127.0.0.1:* ]] || fail "Caddy is published on $address, not only on loopback"
-for service in postgres engine ollama; do
+for service in postgres engine calibrator ollama; do
     container="$(test_compose ps --quiet "$service")"
     [ -z "$(docker port "$container")" ] || fail "$service is reachable from the host"
 done
+
+stage stack-calibrator "Calibrate in the background and on request"
+test_compose --progress quiet run --rm -T --no-deps calibrator calibrate --once >"$WORK_DIR/calibrate.log" 2>&1 ||
+    { cat "$WORK_DIR/calibrate.log" >&2; fail "calibrating on request failed"; }
+grep -q "^Calibrated: " "$WORK_DIR/calibrate.log" || fail "calibrating did not say what changed"
+[ -n "$(test_compose ps --quiet --status running calibrator)" ] || fail "the calibrator is not running"
+if test_compose logs --no-color calibrator | grep calibration_failed >&2; then
+    fail "the calibrator reports failures"
+fi
 
 stage stack-ollama "Reach Ollama from the engine container"
 test_compose exec -T engine crucible-engine ollama-smoke 2>"$WORK_DIR/ollama.log" ||

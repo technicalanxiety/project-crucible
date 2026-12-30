@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM crucible_fact_sources s\n             USING unnest($1::uuid[], $2::uuid[]) AS link (fact_id, episode_id)\n             WHERE s.fact_id = link.fact_id AND s.episode_id = link.episode_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ad911e9f5390c05f664485d280b9cf30aa259affa375497efc40ff0bece57e7"
+}

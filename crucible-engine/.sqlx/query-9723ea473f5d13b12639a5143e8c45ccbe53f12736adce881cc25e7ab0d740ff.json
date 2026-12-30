@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT namespace FROM crucible_namespaces n\n         WHERE EXISTS (\n             SELECT 1 FROM crucible_episodes e\n             WHERE e.namespace = n.namespace\n                 AND e.ingestion_mode IN ('live_mcp_capture', 'agent_observation')\n         )\n         ORDER BY namespace",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "namespace",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9723ea473f5d13b12639a5143e8c45ccbe53f12736adce881cc25e7ab0d740ff"
+}

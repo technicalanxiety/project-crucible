@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crucible_facts\n             (id, namespace, pack, subject_id, predicate, object_id, object_value, statement,\n              valid_from)\n         SELECT f.id, $1, $2, s.id, f.predicate, o.id, f.value, f.statement, f.valid_from\n         FROM unnest($3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[],\n                     $9::timestamptz[])\n             AS f (id, subject, predicate, object, value, statement, valid_from)\n         JOIN crucible_entities s ON s.namespace = $1 AND s.name = f.subject\n         LEFT JOIN crucible_entities o ON o.namespace = $1 AND o.name = f.object",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "966028b42dc5d32abe678490d4f72ef6ff9103daa03d8b188b16a7c83460c2c2"
+}

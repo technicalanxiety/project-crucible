@@ -420,3 +420,33 @@ fn invalid_urls_are_rejected_without_being_echoed() {
         }
     }
 }
+
+#[test]
+fn calibration_keeps_trying_until_stopped() {
+    let mut child = engine(&["calibrate", "--interval-seconds", "1"])
+        .env("DATABASE_URL", "postgres://app:hunter2@127.0.0.1:1/none")
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("engine should start");
+    let mut logs = BufReader::new(child.stderr.take().expect("stderr is piped"));
+    let mut failures = 0;
+    while failures < 2 {
+        let event = next_event(&mut logs);
+        assert!(!event.to_string().contains("hunter2"), "{event}");
+        failures += i32::from(event["event"] == "calibration_failed");
+    }
+    let stopped = Command::new("kill")
+        .arg(child.id().to_string())
+        .status()
+        .expect("kill");
+    assert!(stopped.success());
+    assert!(child.wait().expect("wait").success());
+
+    let once = engine(&["calibrate", "--once"])
+        .env("DATABASE_URL", "postgres://app:hunter2@127.0.0.1:1/none")
+        .output()
+        .expect("run");
+    assert_eq!(once.status.code(), Some(1));
+    assert!(!stderr(&once).contains("hunter2"));
+    assert_eq!(run(&["calibrate", "--once"]).status.code(), Some(2));
+}

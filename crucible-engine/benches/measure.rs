@@ -108,7 +108,7 @@ async fn add_memory(owner: &mut PgConnection) -> String {
               ingestion_mode)
          SELECT ($1::text[])[1 + n % 10], 'bench', n::text,
                 'service-' || n % 1000 || ' ' || repeat('episode ', 50), n::text,
-                now() - n * interval '1 minute', 'vendor_import'
+                now() - n * interval '1 minute', 'user_authored_seed'
          FROM generate_series(1, 100000) AS n",
     ] {
         sqlx::query(statement)

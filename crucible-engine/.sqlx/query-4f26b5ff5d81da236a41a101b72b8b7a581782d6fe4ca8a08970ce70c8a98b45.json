@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, ingested_at, occurred_at, principal_id AS \"principal_id!\", trusted,\n                      processed\n               FROM crucible_episodes\n               WHERE namespace = $1 AND deleted_at IS NULL\n                   AND ingestion_mode IN ('live_mcp_capture', 'agent_observation')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "ingested_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "occurred_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "principal_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "trusted",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "processed",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "4f26b5ff5d81da236a41a101b72b8b7a581782d6fe4ca8a08970ce70c8a98b45"
+}
