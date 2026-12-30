@@ -66,7 +66,11 @@ pub async fn probe_health(
     requested_timeout: Duration,
 ) -> Result<HealthResponse, HealthProbeError> {
     let timeout = requested_timeout.min(MAX_HEALTH_PROBE_TIMEOUT);
-    let client = reqwest::Client::new();
+    // The probe targets a local address, so it must not go through a proxy.
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .map_err(classify_transport_error)?;
     let request = async {
         let response = client
             .get(url.clone())

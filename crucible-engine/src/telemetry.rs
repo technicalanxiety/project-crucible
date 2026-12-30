@@ -103,4 +103,13 @@ mod tests {
             TracingError::InvalidFilter { ref env_var, .. } if env_var == FILTER_ENV
         ));
     }
+
+    #[test]
+    fn duplicate_initialization_is_controlled() {
+        init_tracing("CRUCIBLE_ENGINE_TEST_LOG", "off").expect("initialization should not fail");
+        let second = init_tracing("CRUCIBLE_ENGINE_TEST_LOG", "off")
+            .expect("duplicate initialization should not fail");
+
+        assert_eq!(second, TracingInit::AlreadyInstalled);
+    }
 }
