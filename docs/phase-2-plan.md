@@ -1,6 +1,6 @@
 # Phase 2 Plan: Operator Trust, Compiled Memory and Receipts
 
-**Status: approved 2026-12-30, in progress.**
+**Status: complete, 2026-12-30.**
 
 This is the working plan for Phase 2 and the only place its status is tracked. The specification is [README.md](../README.md). Earlier phases are recorded in [phase-0-plan.md](phase-0-plan.md) and [phase-1-plan.md](phase-1-plan.md).
 
@@ -25,7 +25,7 @@ This is the working plan for Phase 2 and the only place its status is tracked. T
 | 5 | Search, ranking, package and receipt | Done |
 | 6 | Audit log | Done |
 | 7 | MCP endpoint | Done |
-| 8 | Proof that the gate filters, and measurements | Next |
+| 8 | Proof that the gate filters, and measurements | Done |
 
 Steps run as before: in order, each ending with its checks passing, this table updated and one commit to `main`.
 
@@ -108,7 +108,7 @@ I tested this on 2026-12-30 with 100,000 rows. PostgreSQL won't use a text-searc
 
 The time grows with the size of the namespace. Phase 2 starts with the plain query, because the database then enforces access with no extra code to trust. If Step 5 misses its target, search moves into a database function that applies the same authorization check itself. The prototype of that function returned nothing at procedural depth or with nothing authorized.
 
-**What happened in Step 5.** The first version missed the target: 13 ms for a semantic request and 49 ms for an episodic one, where the question's common words matched almost every row. The missing index wasn't the reason, because an index doesn't help when everything matches. The queries converted the search text again for every row, and prepared the text of every match instead of only the best. Fixing both brought the medians to 7.4 ms and 18 ms, so the restricted function isn't needed.
+**What happened in Step 5.** The first version missed the target: 13 ms for a semantic request and 49 ms for an episodic one, where the question's common words matched almost every row. The missing index wasn't the reason, because an index doesn't help when everything matches. The queries converted the search text again for every row, and prepared the text of every match instead of only the best. Fixing both brought the medians to 7.4 ms and 18 ms, so the restricted function isn't needed. Step 8 made both faster again.
 
 ## Steps
 
@@ -221,6 +221,28 @@ Run the whole system in Compose, using only the commands and the endpoint a real
 - CI passes on GitHub.
 
 Established principals aren't in the table, because nothing can earn that tier before Phase 3. Database tests cover them by setting the tier directly.
+
+**What happened in Step 8.** The table holds, both locally and in CI. As a check on the test itself, a gate configured to trust unverified principals makes it fail.
+
+GitHub's first measurement missed one target: 28 ms for a request that includes episodes, against a limit of 25 ms. The design review led to two changes. The search for facts now sorts only the columns that ranking needs, and episodes have their search data in a table of its own, under the same access rule and read logging. Results are the same.
+
+## Measurements
+
+Taken with `scripts/phase0/measure.sh`: 100,000 facts and 100,000 episodes in 10 namespaces. Each number is the middle of three runs. The question's words match every row in its namespace, which is the slowest case.
+
+| Measurement | [GitHub, Ubuntu 24.04](https://github.com/technicalanxiety/project-crucible/actions/runs/52794655421) | [GitHub, before the fix](https://github.com/technicalanxiety/project-crucible/actions/runs/52790667458) | Target |
+|---|---|---|---|
+| Gate decision with a grant, median | 0.57 ms | 0.74 ms | under 1 ms |
+| Row-level security, reading 50 episodes | 0.9% | 0.9% | under 5% |
+| Row-level security, reading 50 facts | 2.9% | 1.9% | under 5% |
+| `crucible_think` with facts, median | 10.3 ms | 12.8 ms | under 25 ms |
+| `crucible_think` with facts, 99th percentile | 36 ms | 17 ms | under 100 ms |
+| `crucible_think` with episodes, median | 18.7 ms | 28.0 ms | under 25 ms |
+| `crucible_think` with episodes, 99th percentile | 31 ms | 38 ms | under 100 ms |
+
+GitHub's computers vary from run to run, so compare rows loosely. Search time grows with the size of a namespace. One with far more than 10,000 facts or episodes needs measuring again.
+
+**Audit log.** An entry takes about 4 KB with its indexes, and nothing deletes old ones. A million requests is about 4 GB. Choose a retention period before real use.
 
 ## New downloads
 
