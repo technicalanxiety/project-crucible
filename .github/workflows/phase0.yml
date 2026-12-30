@@ -81,3 +81,18 @@ jobs:
           persist-credentials: false
       - name: Full-stack smoke test
         run: scripts/phase0/stack-smoke.sh
+
+  # Manual only: timings are worth reading, not worth failing every push over.
+  measurements:
+    if: github.event_name == 'workflow_dispatch'
+    needs: rust-quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Measure the gate and row-level security
+        run: scripts/phase0/measure.sh

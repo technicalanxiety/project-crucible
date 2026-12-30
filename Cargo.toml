@@ -4,3 +4,8 @@ members = [
     "crucible-engine",
     "crucible-cli",
 ]
+
+# Release builds strip debug symbols from procedural macros, and recent macOS
+# versions refuse to load the result ("mis-aligned LINKEDIT string pool").
+[profile.release.build-override]
+strip = "none"

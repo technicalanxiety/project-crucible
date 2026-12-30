@@ -155,6 +155,19 @@ Decisions marked **†** change or fill a gap in the current specification. Step
 - The gate's median time is under 1 ms with the database on the same Linux host, and row-level security adds less than 5% to an indexed episode query. If either target is missed, stop and review the design before Phase 2.
 - CI passes on GitHub.
 
+## Measurements
+
+Taken with `scripts/phase0/measure.sh`: 100,000 episodes in 10 namespaces, 2,000 samples each. The first row ran the same benchmark in a Linux container next to PostgreSQL, in Docker's virtual machine on a Mac.
+
+| Where | Gate median | Gate p99 | Read 50 episodes, median | Same read without row-level security | Row-level security cost |
+|---|---|---|---|---|---|
+| Linux container, 2 runs | 0.29 ms | 0.99 and 0.90 ms | 0.19 ms | 0.19 ms | none measurable |
+| Mac host, database in Docker | 1.69 ms | 3.39 ms | 15.5 ms | 15.5 ms | none measurable |
+
+The targets apply to the engine and database on the same Linux host. On the Mac, every query also crosses into Docker's virtual machine, so `measure.sh` reports the gate target as missed there.
+
+**What the measurement found.** The first version of the row-level security policy checked the authorized depth as a separate condition. PostgreSQL could not estimate it, assumed almost nothing would match, and read the whole namespace instead of using the index: 12.6 ms against 0.06 ms in the query plans. The policy now makes one comparison with the namespace, which has the same effect and uses the index. Later policies should follow the same pattern, and be measured.
+
 ## Open question for Phase 2
 
 **How does the first principal earn trust?** Everyone starts unverified, and trust rises only through independent corroboration. On a new system nobody can corroborate anyone at a higher tier, and high-sensitivity namespaces reject everyone. Phase 1 tests set tiers directly as the database owner, which is enough for now. Before real use, Crucible needs a deliberate, audited way for an operator to grant initial trust, or a clear statement that a slow start is intended.

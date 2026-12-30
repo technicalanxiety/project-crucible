@@ -45,12 +45,18 @@ CREATE INDEX idx_episodes_recent ON crucible_episodes (namespace, occurred_at DE
 
 -- The engine sets both values for one transaction after the gate authorizes a
 -- request. Unset or expired settings are null or empty and match nothing.
+--
+-- Written as one comparison with namespace on purpose. As a separate condition,
+-- PostgreSQL cannot estimate the depth check, assumes almost no rows match, and
+-- reads the whole namespace instead of using idx_episodes_recent.
 ALTER TABLE crucible_episodes ENABLE ROW LEVEL SECURITY;
 CREATE POLICY episodes_authorized_read ON crucible_episodes
     FOR SELECT TO crucible_app
     USING (
-        namespace = current_setting('crucible.authorized_namespace', true)
-        AND current_setting('crucible.authorized_depth', true) = 'episodic'
+        namespace = CASE
+            WHEN current_setting('crucible.authorized_depth', true) = 'episodic'
+            THEN current_setting('crucible.authorized_namespace', true)
+        END
         AND deleted_at IS NULL
     );
 GRANT SELECT ON crucible_episodes TO crucible_app;
