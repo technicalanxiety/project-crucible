@@ -178,9 +178,9 @@ async fn main() -> ExitCode {
 
     let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL")).expect("valid URL");
     drop(pool.acquire().await.expect("connect"));
-    let gate = Gate::new(config(), pool);
+    let gate = Gate::new(config(), pool.clone());
     let ranking = RankingConfig::parse(include_str!("../../config/ranking.toml")).expect("valid");
-    let thinker = Thinker::new(gate.clone(), ranking);
+    let thinker = Thinker::new(gate.clone(), ranking, pool);
     let request = |principal: &str, requested_depth| GateRequest {
         principal_type: PrincipalType::Agent,
         principal_id: principal.to_owned(),

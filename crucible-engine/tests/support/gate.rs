@@ -6,6 +6,7 @@ use crucible_engine::{
     db::create_pool,
     gate::{Authorization, Depth, Gate, GateConfig, GateRequest, PrincipalType},
 };
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{
@@ -18,10 +19,14 @@ pub fn config() -> GateConfig {
     GateConfig::parse(include_str!("../../../config/gate.toml")).expect("valid configuration")
 }
 
+/// A pool as the engine uses.
+pub fn app_pool() -> PgPool {
+    create_pool(&url("CRUCIBLE_APP_DATABASE_URL")).expect("valid URL")
+}
+
 /// A gate that waits long enough not to time out on a busy test computer.
 pub fn patient_gate() -> Gate {
-    let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL")).expect("valid URL");
-    Gate::new(config(), pool).with_decision_timeout(Duration::from_secs(5))
+    Gate::new(config(), app_pool()).with_decision_timeout(Duration::from_secs(5))
 }
 
 /// A namespace with one role class and one episode.

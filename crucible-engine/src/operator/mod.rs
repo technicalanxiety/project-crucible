@@ -1,8 +1,10 @@
-//! What operators can do: declare namespaces, grant trust and seed memory.
+//! What operators can do: declare namespaces, grant trust, seed memory and
+//! read the audit log.
 //!
 //! These functions need a connection as `crucible_operator`. The engine never
 //! has one; `crucible-cli` does.
 
+pub mod audit;
 pub mod declare;
 pub mod grants;
 pub mod seed;

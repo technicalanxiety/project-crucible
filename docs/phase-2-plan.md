@@ -23,8 +23,8 @@ This is the working plan for Phase 2 and the only place its status is tracked. T
 | 3 | Trust grants | Done |
 | 4 | Facts and procedures, with a seed command | Done |
 | 5 | Search, ranking, package and receipt | Done |
-| 6 | Audit log | Next |
-| 7 | MCP endpoint | Not started |
+| 6 | Audit log | Done |
+| 7 | MCP endpoint | Next |
 | 8 | Proof that the gate filters, and measurements | Not started |
 
 Steps run as before: in order, each ending with its checks passing, this table updated and one commit to `main`.

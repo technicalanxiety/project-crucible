@@ -13,7 +13,9 @@ use crucible_engine::{
     db::{ConnectError, connect},
     gate::{Depth, GateConfig, GateConfigError, PrincipalType},
     operator::{
-        OperatorError, declare,
+        OperatorError,
+        audit::{self, Entry, Filter},
+        declare,
         grants::{self, MAX_DAYS, NewGrant, RecordedGrant},
         read_file, seed,
     },
@@ -21,6 +23,7 @@ use crucible_engine::{
 use sqlx::PgConnection;
 use telemetry::{TracingError, init_tracing};
 use thiserror::Error;
+use uuid::Uuid;
 
 const EXECUTABLE_NAME: &str = "crucible-cli";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -56,6 +59,32 @@ enum Command {
     /// Grant a principal its first trust, or revoke it
     #[command(subcommand)]
     Trust(Trust),
+    /// Read the record of every answer
+    #[command(subcommand)]
+    Audit(Audit),
+}
+
+#[derive(Debug, Subcommand)]
+enum Audit {
+    /// List entries, newest first
+    List {
+        /// Only this principal ID
+        #[arg(long)]
+        principal: Option<String>,
+        /// Only this namespace, as the caller named it
+        #[arg(long)]
+        namespace: Option<String>,
+        #[arg(long, value_parser = ["pass", "narrow", "reject"])]
+        outcome: Option<String>,
+        /// How many entries to show
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u16).range(1..=1000))]
+        limit: u16,
+    },
+    /// Show everything recorded for one entry, as JSON
+    Show {
+        /// The audit ID from a receipt or the list
+        id: Uuid,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -189,6 +218,7 @@ async fn run(command: Command) -> Result<(), CliError> {
             report(&added, "Everything in the file is already loaded");
         }
         Command::Trust(command) => trust(command).await?,
+        Command::Audit(command) => read_audit(command).await?,
     }
     Ok(())
 }
@@ -256,6 +286,60 @@ async fn trust(command: Trust) -> Result<(), CliError> {
         }
     }
     Ok(())
+}
+
+async fn read_audit(command: Audit) -> Result<(), CliError> {
+    match command {
+        Audit::List {
+            principal,
+            namespace,
+            outcome,
+            limit,
+        } => {
+            let filter = Filter {
+                principal_id: principal,
+                namespace,
+                outcome,
+                limit,
+            };
+            let entries = audit::list(&mut open().await?, &filter).await?;
+            if entries.is_empty() {
+                println!("No matching entries");
+            }
+            for entry in &entries {
+                print_entry(entry);
+            }
+        }
+        Audit::Show { id } => {
+            let entry = audit::show(&mut open().await?, id).await?;
+            println!("{entry:#}");
+        }
+    }
+    Ok(())
+}
+
+fn print_entry(entry: &Entry) {
+    let result = match (&entry.authorized_depth, &entry.reject_reason) {
+        (Some(depth), _) => format!("{} at {depth}", entry.outcome),
+        (None, Some(reason)) => format!("{}: {reason}", entry.outcome),
+        (None, None) => entry.outcome.clone(),
+    };
+    let trust = match (&entry.trust_tier, &entry.trust_basis) {
+        (Some(tier), Some(basis)) if basis != "none" => format!("{tier}, {basis}"),
+        (Some(tier), _) => tier.clone(),
+        _ => "trust not evaluated".to_owned(),
+    };
+    // Callers choose these names, so they are quoted and escaped.
+    println!(
+        "{}  {}\n  {} {:?} ({trust}) asked for {} in {:?}: {result}, items: {}",
+        entry.occurred_at.format("%Y-%m-%d %H:%M:%S"),
+        entry.id,
+        entry.principal_type,
+        entry.principal_id,
+        entry.requested_depth,
+        entry.namespace,
+        entry.item_count,
+    );
 }
 
 const fn depth(depth: Option<Depth>) -> &'static str {

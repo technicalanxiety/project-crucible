@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, occurred_at, principal_type, principal_id, namespace, requested_depth,\n                  outcome, authorized_depth, reject_reason,\n                  decision #>> '{evaluation,trust_tier}' AS trust_tier,\n                  decision #>> '{evaluation,trust_basis}' AS trust_basis,\n                  jsonb_array_length(items) AS \"item_count!\"\n           FROM crucible_audit_log\n           WHERE ($1::text IS NULL OR principal_id = $1)\n               AND ($2::text IS NULL OR namespace = $2)\n               AND ($3::text IS NULL OR outcome = $3)\n           ORDER BY occurred_at DESC, id\n           LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "principal_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "principal_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "namespace",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "requested_depth",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "outcome",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "authorized_depth",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "reject_reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "trust_tier",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "trust_basis",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "item_count!",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "44d715fa88897bcaffcc7e9b08938b539ff5596f7a448807b07c39c73a4d54c6"
+}

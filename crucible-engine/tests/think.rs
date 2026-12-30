@@ -4,65 +4,16 @@
 mod support;
 
 use crucible_engine::{
-    gate::{Depth, GateRequest, PrincipalType, Sensitivity},
-    operator::{
-        declare::{Declaration, declare},
-        seed::seed,
-    },
-    think::{Answer, CallerReason, Content, GateOutcome, RankingConfig, ThinkRequest, Thinker},
+    gate::{Depth, PrincipalType},
+    operator::{declare::declare, seed::seed},
+    think::{Answer, CallerReason, Content, GateOutcome},
 };
 use serde_json::{Value, json};
 use support::{
-    declare_example, example_seed, gate::patient_gate, grant_trust, operator, owner, record_agent,
+    example_seed, grant_trust, operator, owner, record_agent,
+    think::{Example, QUESTION, RANKING, think, thinker_with},
     unique,
 };
-
-const RANKING: &str = include_str!("../../config/ranking.toml");
-const QUESTION: &str = "Who owns payments-api and what does it depend on?";
-
-struct Example {
-    declaration: Declaration,
-    namespace: String,
-}
-
-impl Example {
-    async fn load() -> Self {
-        let declaration = declare_example(Sensitivity::High).await;
-        let namespace = declaration.namespaces[0].name.clone();
-        seed(&mut operator().await, &example_seed(&namespace), "test")
-            .await
-            .expect("seed");
-        Self {
-            declaration,
-            namespace,
-        }
-    }
-
-    fn ask(&self, principal: &str, depth: Depth, query: &str) -> ThinkRequest {
-        ThinkRequest {
-            gate: GateRequest {
-                principal_type: PrincipalType::Agent,
-                principal_id: principal.to_owned(),
-                role_class: "reader".to_owned(),
-                declared_task: Some("test".to_owned()),
-                namespace: self.namespace.clone(),
-                requested_depth: depth,
-            },
-            query: query.to_owned(),
-        }
-    }
-}
-
-fn thinker_with(ranking: &str) -> Thinker {
-    Thinker::new(
-        patient_gate(),
-        RankingConfig::parse(ranking).expect("valid configuration"),
-    )
-}
-
-async fn think(request: ThinkRequest) -> Answer {
-    thinker_with(RANKING).think(request).await.expect("answer")
-}
 
 fn count(answer: &Answer, kind: &str) -> usize {
     let items = &answer.package.items;
