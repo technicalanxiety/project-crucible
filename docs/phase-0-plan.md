@@ -16,7 +16,7 @@ This is the working plan for Phase 0 and the only place its status is tracked. [
 | 3 | Database image, roles and migrations | Done |
 | 4 | Isolated database tests | Done |
 | 5 | Full local stack | Done |
-| 6 | One validation command and CI | Local checks pass; CI not yet run on GitHub |
+| 6 | One validation command and CI | Done |
 
 ## How the work runs
 
@@ -123,7 +123,7 @@ This is the working plan for Phase 0 and the only place its status is tracked. [
 - Breaking any one stage makes it exit nonzero and name that stage.
 - `rust-quality` and `database` pass on GitHub, and `stack-smoke` passes once when triggered manually.
 
-Phase 0 is complete when step 6 is done.
+Phase 0 was completed on 2026-12-30. Phase 1 is next; see [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
 
 ## Rules for every step
 
