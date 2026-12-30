@@ -83,8 +83,11 @@ pub async fn preview(
     };
 
     let principal = sqlx::query!(
-        r#"SELECT p.principal_type, p.trust_tier, g.trust_tier AS "granted_tier?"
-           FROM crucible_principal_trust p
+        r#"SELECT p.principal_type, t.trust_tier AS "earned_tier?",
+                  g.trust_tier AS "granted_tier?"
+           FROM crucible_principals p
+           LEFT JOIN crucible_principal_trust t
+               ON t.principal_id = p.principal_id AND t.namespace = $2
            LEFT JOIN crucible_trust_grants g
                ON g.principal_id = p.principal_id AND g.namespace = $2
                AND g.revoked_at IS NULL AND g.expires_at > now()
@@ -106,7 +109,10 @@ pub async fn preview(
                 )));
             }
             let tier = |text: &str| TrustTier::parse(text).ok_or_else(|| unknown("trust tier"));
-            let earned = tier(&principal.trust_tier)?;
+            let earned = principal
+                .earned_tier
+                .as_deref()
+                .map_or(Ok(TrustTier::Unverified), tier)?;
             let granted = principal.granted_tier.as_deref().map(tier).transpose()?;
             (
                 earned,
@@ -134,7 +140,7 @@ pub async fn grant(
     preview(&mut transaction, config, grant).await?;
 
     sqlx::query!(
-        "INSERT INTO crucible_principal_trust (principal_id, principal_type) VALUES ($1, $2)
+        "INSERT INTO crucible_principals (principal_id, principal_type) VALUES ($1, $2)
          ON CONFLICT DO NOTHING",
         grant.principal_id,
         grant.principal_type.as_str(),
@@ -169,7 +175,8 @@ pub async fn grant(
     Ok(expires_at)
 }
 
-/// Revokes the active grant for a principal in a namespace.
+/// Revokes the active grant for a principal in a namespace. What it vouched for
+/// stays; see [`super::trust::distrust`].
 pub async fn revoke(
     connection: &mut PgConnection,
     principal_id: &str,
@@ -179,6 +186,22 @@ pub async fn revoke(
 ) -> Result<(), OperatorError> {
     check_name("the operator name", operator)?;
     check_text("the reason", reason)?;
+    if !revoke_active(connection, principal_id, namespace, reason, operator).await? {
+        return Err(OperatorError::Invalid(format!(
+            "\"{principal_id}\" has no active grant in namespace \"{namespace}\""
+        )));
+    }
+    Ok(())
+}
+
+/// Returns whether there was a grant to revoke.
+pub(super) async fn revoke_active(
+    connection: &mut PgConnection,
+    principal_id: &str,
+    namespace: &str,
+    reason: &str,
+    operator: &str,
+) -> Result<bool, sqlx::Error> {
     let revoked = sqlx::query!(
         "UPDATE crucible_trust_grants SET revoked_by = $3, revoke_reason = $4
          WHERE principal_id = $1 AND namespace = $2
@@ -191,12 +214,7 @@ pub async fn revoke(
     .execute(connection)
     .await?
     .rows_affected();
-    if revoked == 0 {
-        return Err(OperatorError::Invalid(format!(
-            "\"{principal_id}\" has no active grant in namespace \"{namespace}\""
-        )));
-    }
-    Ok(())
+    Ok(revoked > 0)
 }
 
 /// Lists grants, newest first. Expired and revoked ones are included on request.

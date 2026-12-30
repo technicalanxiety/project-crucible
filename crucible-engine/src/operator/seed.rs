@@ -9,7 +9,10 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use super::{OperatorError, check_length, check_name};
+use super::{
+    OperatorError, check_length, check_name,
+    disputes::{Settlement, Verdict, supersede},
+};
 
 /// Longest accepted episode or procedure, in bytes. Below the point where text
 /// search would stop indexing it.
@@ -241,6 +244,7 @@ pub async fn seed(
             fact,
             &episodes,
             &mut loaded,
+            operator,
         )
         .await?;
     }
@@ -346,6 +350,7 @@ async fn entity_id(
     .ok_or_else(|| OperatorError::Invalid(format!("entity \"{name}\" is not declared")))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn add_fact(
     connection: &mut PgConnection,
     namespace: &str,
@@ -353,6 +358,7 @@ async fn add_fact(
     fact: &Fact,
     episodes: &HashMap<&str, (Uuid, DateTime<Utc>)>,
     loaded: &mut Loaded,
+    operator: &str,
 ) -> Result<(), OperatorError> {
     let statement = fact.statement();
     let known = sqlx::query_scalar!(
@@ -414,8 +420,10 @@ async fn add_fact(
             .await?;
             loaded.facts += added;
             if let Some(old) = &fact.replaces {
-                loaded.replaced +=
-                    replace_fact(connection, namespace, fact, subject, old, id, valid_from).await?;
+                loaded.replaced += replace_fact(
+                    connection, namespace, fact, subject, old, id, valid_from, operator,
+                )
+                .await?;
             }
             id
         }
@@ -483,6 +491,7 @@ async fn current_fact(
 }
 
 /// Marks the current fact with the old object or value as replaced by `new`.
+#[allow(clippy::too_many_arguments)]
 async fn replace_fact(
     connection: &mut PgConnection,
     namespace: &str,
@@ -491,6 +500,7 @@ async fn replace_fact(
     old: &str,
     new: Uuid,
     valid_from: DateTime<Utc>,
+    operator: &str,
 ) -> Result<u64, OperatorError> {
     let (old_object, old_value) = if fact.object.is_some() {
         (Some(entity_id(connection, namespace, old).await?), None)
@@ -527,14 +537,19 @@ async fn replace_fact(
             fact.statement()
         )));
     }
-    Ok(sqlx::query!(
-        "UPDATE crucible_facts SET superseded_by = $2 WHERE id = $1",
-        recorded.id,
-        new
+    supersede(
+        connection,
+        namespace,
+        &Settlement {
+            fact: recorded.id,
+            replaced_by: new,
+            verdict: Verdict::Outdated,
+            reason: "Replaced by a seed file",
+            operator,
+        },
     )
-    .execute(connection)
-    .await?
-    .rows_affected())
+    .await?;
+    Ok(1)
 }
 
 async fn add_procedure(

@@ -6,8 +6,10 @@
 
 pub mod audit;
 pub mod declare;
+pub mod disputes;
 pub mod grants;
 pub mod seed;
+pub mod trust;
 
 use std::{fs, io::Read, path::Path};
 

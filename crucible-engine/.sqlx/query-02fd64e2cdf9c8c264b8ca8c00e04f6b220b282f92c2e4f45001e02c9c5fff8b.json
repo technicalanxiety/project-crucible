@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT principal_id, max(distrusted_at) AS \"at!\"\n               FROM crucible_distrusts WHERE namespace = $1 GROUP BY principal_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "02fd64e2cdf9c8c264b8ca8c00e04f6b220b282f92c2e4f45001e02c9c5fff8b"
+}

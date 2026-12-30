@@ -12,7 +12,7 @@ use crucible_engine::{
 use support::{
     app,
     gate::{FLOORS, Setup, config, episodes, patient_gate},
-    owner, record_agent, unique, url, visible_episodes,
+    owner, record_agent, set_earned, unique, url, visible_episodes,
 };
 use uuid::Uuid;
 
@@ -45,7 +45,7 @@ async fn trust_alone_changes_the_result_and_the_rows_returned() {
             vec![setup.episode],
         ),
     ] {
-        let agent = record_agent(&mut owner().await, tier).await;
+        let agent = record_agent(&mut owner().await, &setup.namespace, tier).await;
         let authorization = gate.authorize(setup.request(&agent)).await;
         assert_eq!(authorization.decision.outcome, outcome, "{tier}");
         assert_eq!(episodes(authorization).await, visible, "{tier}");
@@ -56,7 +56,14 @@ async fn trust_alone_changes_the_result_and_the_rows_returned() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn the_declaration_alone_changes_the_result_and_the_rows_returned() {
     let gate = patient_gate();
-    let agent = record_agent(&mut owner().await, "corroborated").await;
+    let agent = unique("agent");
+    sqlx::query(
+        "INSERT INTO crucible_principals (principal_id, principal_type) VALUES ($1, 'agent')",
+    )
+    .bind(&agent)
+    .execute(&mut owner().await)
+    .await
+    .expect("record principal");
 
     for (sensitivity, floors, outcome, sees_episode) in [
         (
@@ -99,6 +106,7 @@ async fn the_declaration_alone_changes_the_result_and_the_rows_returned() {
         ),
     ] {
         let setup = Setup::new(sensitivity, floors).await;
+        set_earned(&mut owner().await, &agent, &setup.namespace, "corroborated").await;
         let authorization = gate.authorize(setup.request(&agent)).await;
         assert_eq!(
             authorization.decision.outcome, outcome,
@@ -123,7 +131,7 @@ async fn the_registry_decides_rejections() {
     let gate = patient_gate();
     let setup = Setup::new("low", FLOORS).await;
     let other_pack = Setup::new("low", FLOORS).await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &setup.namespace, "established").await;
     let request = setup.request(&agent);
 
     for (request, reason) in [
@@ -187,7 +195,7 @@ async fn an_unknown_principal_is_unverified_and_is_not_recorded() {
     assert_eq!(episodes(authorization).await, vec![]);
 
     let recorded: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM crucible_principal_trust WHERE principal_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM crucible_principals WHERE principal_id = $1")
             .bind(&stranger)
             .fetch_one(&mut app().await)
             .await
@@ -201,7 +209,7 @@ async fn access_is_read_only_and_ends_with_its_transaction() {
     let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL"), 0).expect("valid URL");
     let gate = Gate::new(config(), pool.clone()).with_decision_timeout(Duration::from_secs(5));
     let setup = Setup::new("low", FLOORS).await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &setup.namespace, "established").await;
 
     for finish in [true, false] {
         let authorization = gate.authorize(setup.request(&agent)).await;

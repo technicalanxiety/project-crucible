@@ -44,7 +44,7 @@ impl<'a> MakeWriter<'a> for Logs {
 async fn decisions_are_logged_with_their_reasons_and_no_episode_content() {
     let gate = patient_gate();
     let setup = Setup::new("high", FLOORS).await;
-    let agent = record_agent(&mut owner().await, "corroborated").await;
+    let agent = record_agent(&mut owner().await, &setup.namespace, "corroborated").await;
 
     let logs = Logs::default();
     let subscriber = tracing_subscriber::fmt()

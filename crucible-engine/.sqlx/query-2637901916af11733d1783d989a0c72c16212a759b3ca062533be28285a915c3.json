@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.namespace, p.principal_type, t.trust_tier, t.confirmed_facts,\n                t.independent_sources, t.contradicted_facts, t.first_confirmed_at,\n                t.calculated_at\n         FROM crucible_principal_trust t JOIN crucible_principals p USING (principal_id)\n         WHERE principal_id = $1 ORDER BY t.namespace",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "namespace",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "principal_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "trust_tier",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "confirmed_facts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "independent_sources",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "contradicted_facts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "first_confirmed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "calculated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "2637901916af11733d1783d989a0c72c16212a759b3ca062533be28285a915c3"
+}

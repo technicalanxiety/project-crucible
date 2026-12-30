@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT principal_id, trust_tier, confirmed_facts, independent_sources,\n                contradicted_facts, first_confirmed_at, evidence\n         FROM crucible_principal_trust WHERE namespace = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "trust_tier",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "confirmed_facts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "independent_sources",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "contradicted_facts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "first_confirmed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "evidence",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "682c475340dae1d702a9f19592a82d4d061197db747aace10e92ab0098bafd25"
+}

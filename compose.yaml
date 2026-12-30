@@ -81,7 +81,10 @@ services:
     command: ["calibrate"]
     environment:
       DATABASE_URL: postgres://crucible_calibrator:${CRUCIBLE_CALIBRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      CRUCIBLE_TRUST_CONFIG: /etc/crucible/trust.toml
       RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ./config/trust.toml:/etc/crucible/trust.toml:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -99,8 +102,10 @@ services:
     environment:
       DATABASE_URL: postgres://crucible_operator:${CRUCIBLE_OPERATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}
       CRUCIBLE_GATE_CONFIG: /etc/crucible/gate.toml
+      CRUCIBLE_TRUST_CONFIG: /etc/crucible/trust.toml
     volumes:
       - ./config/gate.toml:/etc/crucible/gate.toml:ro
+      - ./config/trust.toml:/etc/crucible/trust.toml:ro
     depends_on:
       postgres:
         condition: service_healthy

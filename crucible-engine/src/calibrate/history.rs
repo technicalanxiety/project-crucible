@@ -1,6 +1,9 @@
 //! Everything recorded in one namespace, as calibration needs it.
 
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, HashSet},
+    hash::Hash,
+};
 
 use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
@@ -33,25 +36,51 @@ impl Object {
     }
 }
 
-/// Stands for a [`Key`], which is slow to compare.
-pub(super) type KeyId = usize;
-
-/// Gives each distinct key a number.
-#[derive(Debug, Default)]
-pub(super) struct Keys {
-    all: Vec<Key>,
-    ids: HashMap<Key, KeyId>,
+/// Where evidence comes from. Sources with the same principal are one source.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum Source {
+    Principal(String),
+    System(String),
 }
 
-impl Keys {
-    pub fn id(&mut self, key: Key) -> KeyId {
-        *self.ids.entry(key).or_insert_with_key(|key| {
-            self.all.push(key.clone());
+impl Source {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Principal(name) | Self::System(name) => name,
+        }
+    }
+}
+
+/// Stands for a [`Key`], which is slow to compare.
+pub(super) type KeyId = usize;
+/// Stands for a [`Source`].
+pub(super) type SourceId = usize;
+
+/// Gives each distinct value a number.
+#[derive(Debug)]
+pub(super) struct Numbered<T> {
+    all: Vec<T>,
+    ids: HashMap<T, usize>,
+}
+
+impl<T> Default for Numbered<T> {
+    fn default() -> Self {
+        Self {
+            all: Vec::new(),
+            ids: HashMap::new(),
+        }
+    }
+}
+
+impl<T: Clone + Eq + Hash> Numbered<T> {
+    pub fn id(&mut self, value: T) -> usize {
+        *self.ids.entry(value).or_insert_with_key(|value| {
+            self.all.push(value.clone());
             self.all.len() - 1
         })
     }
 
-    pub fn get(&self, id: KeyId) -> &Key {
+    pub fn get(&self, id: usize) -> &T {
         &self.all[id]
     }
 }
@@ -61,7 +90,15 @@ impl Keys {
 pub(super) struct Fact {
     pub id: Uuid,
     pub key: KeyId,
-    pub current: bool,
+    /// When it was superseded, if it was.
+    pub settled: Option<Settled>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Settled {
+    pub at: DateTime<Utc>,
+    /// It was never true, rather than having changed since.
+    pub wrong: bool,
 }
 
 /// Something a principal recorded.
@@ -70,7 +107,8 @@ pub(super) struct Record {
     pub episode: Uuid,
     pub at: DateTime<Utc>,
     pub occurred_at: DateTime<Utc>,
-    pub principal: String,
+    pub principal: SourceId,
+    pub principal_type: String,
     pub statements: Vec<Statement>,
     /// As calibration last left them.
     pub trusted: bool,
@@ -84,23 +122,41 @@ pub(super) struct Statement {
     pub object_type: Option<String>,
 }
 
+/// Evidence for a fact that an operator seeded.
+#[derive(Debug, Clone)]
+pub(super) struct Seeded {
+    pub at: DateTime<Utc>,
+    /// Its position in [`History::facts`].
+    pub fact: usize,
+    pub source: SourceId,
+}
+
 /// A time during which a principal held a grant.
 #[derive(Debug, Clone)]
 pub(super) struct Grant {
-    pub principal: String,
+    pub id: Uuid,
+    pub principal: SourceId,
     pub from: DateTime<Utc>,
     pub until: DateTime<Utc>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct History {
+    /// The moment it was read.
+    pub now: DateTime<Utc>,
     pub pack: String,
-    pub keys: Keys,
+    pub keys: Numbered<Key>,
+    pub sources: Numbered<Source>,
+    /// Predicates that allow a subject only one value.
+    pub single_valued: HashSet<String>,
     pub facts: Vec<Fact>,
     pub records: Vec<Record>,
+    pub seeded: Vec<Seeded>,
     pub grants: Vec<Grant>,
+    /// Everything a principal recorded until then is void.
+    pub distrusted: HashMap<SourceId, DateTime<Utc>>,
     /// When a principal was first given each fact.
-    pub given: HashMap<(String, KeyId), DateTime<Utc>>,
+    pub given: HashMap<(SourceId, KeyId), DateTime<Utc>>,
     /// Facts and the records that support them, as calibration last left them.
     pub links: Vec<(Uuid, Uuid)>,
 }
@@ -108,40 +164,70 @@ pub(super) struct History {
 impl History {
     /// Reads a namespace. Needs a transaction that sees one moment throughout.
     pub async fn load(connection: &mut PgConnection, namespace: &str) -> Result<Self, sqlx::Error> {
+        let declared = sqlx::query!(
+            r#"SELECT governing_pack, now() AS "now!",
+                      ARRAY(SELECT predicate FROM crucible_predicates p
+                            WHERE p.pack = n.governing_pack AND single_valued)
+                          AS "single_valued!"
+               FROM crucible_namespaces n WHERE namespace = $1"#,
+            namespace
+        )
+        .fetch_one(&mut *connection)
+        .await?;
         let mut history = Self {
-            pack: sqlx::query_scalar!(
-                "SELECT governing_pack FROM crucible_namespaces WHERE namespace = $1",
-                namespace
-            )
-            .fetch_one(&mut *connection)
-            .await?,
+            now: declared.now,
+            pack: declared.governing_pack,
+            single_valued: declared.single_valued.into_iter().collect(),
             ..Self::default()
         };
+        history.load_facts(connection, namespace).await?;
+        history.load_records(connection, namespace).await?;
+        history.load_trust(connection, namespace).await?;
+        let sources = history.load_sources(connection, namespace).await?;
+        history.load_given(connection, namespace, &sources).await?;
+        Ok(history)
+    }
 
+    async fn load_facts(
+        &mut self,
+        connection: &mut PgConnection,
+        namespace: &str,
+    ) -> Result<(), sqlx::Error> {
         let facts = sqlx::query!(
             r#"SELECT f.id, s.name AS subject, f.predicate, o.name AS "object?", f.object_value,
-                      f.superseded_by
+                      d.settled_at AS "settled_at?", d.verdict AS "verdict?"
                FROM crucible_facts f
                JOIN crucible_entities s ON s.id = f.subject_id
                LEFT JOIN crucible_entities o ON o.id = f.object_id
+               LEFT JOIN crucible_settlements d ON d.fact_id = f.id
                WHERE f.namespace = $1"#,
             namespace,
         )
-        .fetch_all(&mut *connection)
+        .fetch_all(connection)
         .await?;
         for fact in facts {
-            let key = history.keys.id(Key {
+            let key = self.keys.id(Key {
                 subject: fact.subject,
                 predicate: fact.predicate,
                 object: Object::new(fact.object, fact.object_value),
             });
-            history.facts.push(Fact {
+            self.facts.push(Fact {
                 id: fact.id,
                 key,
-                current: fact.superseded_by.is_none(),
+                settled: fact.settled_at.map(|at| Settled {
+                    at,
+                    wrong: fact.verdict.as_deref() == Some("wrong"),
+                }),
             });
         }
+        Ok(())
+    }
 
+    async fn load_records(
+        &mut self,
+        connection: &mut PgConnection,
+        namespace: &str,
+    ) -> Result<(), sqlx::Error> {
         let mut statements: HashMap<Uuid, Vec<Statement>> = HashMap::new();
         let stated = sqlx::query!(
             "SELECT episode_id, subject, subject_type, predicate, object, object_type, object_value
@@ -151,7 +237,7 @@ impl History {
         .fetch_all(&mut *connection)
         .await?;
         for fact in stated {
-            let key = history.keys.id(Key {
+            let key = self.keys.id(Key {
                 subject: fact.subject,
                 predicate: fact.predicate,
                 object: Object::new(fact.object, fact.object_value),
@@ -166,64 +252,106 @@ impl History {
                 });
         }
 
-        history.records = sqlx::query!(
-            r#"SELECT id, ingested_at, occurred_at, principal_id AS "principal_id!", trusted,
-                      processed
+        let records = sqlx::query!(
+            r#"SELECT id, ingested_at, occurred_at, principal_id AS "principal_id!",
+                      principal_type AS "principal_type!", trusted, processed
                FROM crucible_episodes
                WHERE namespace = $1 AND deleted_at IS NULL
                    AND ingestion_mode IN ('live_mcp_capture', 'agent_observation')"#,
             namespace,
         )
-        .fetch_all(&mut *connection)
-        .await?
-        .into_iter()
-        .map(|record| Record {
-            episode: record.id,
-            at: record.ingested_at,
-            occurred_at: record.occurred_at,
-            principal: record.principal_id,
-            statements: statements.remove(&record.id).unwrap_or_default(),
-            trusted: record.trusted,
-            processed: record.processed,
-        })
-        .collect();
+        .fetch_all(connection)
+        .await?;
+        for record in records {
+            self.records.push(Record {
+                episode: record.id,
+                at: record.ingested_at,
+                occurred_at: record.occurred_at,
+                principal: self.sources.id(Source::Principal(record.principal_id)),
+                principal_type: record.principal_type,
+                statements: statements.remove(&record.id).unwrap_or_default(),
+                trusted: record.trusted,
+                processed: record.processed,
+            });
+        }
+        Ok(())
+    }
 
-        history.grants = sqlx::query!(
-            r#"SELECT principal_id, granted_at, least(expires_at, revoked_at) AS "until!"
+    /// Reads what operators granted and withdrew.
+    async fn load_trust(
+        &mut self,
+        connection: &mut PgConnection,
+        namespace: &str,
+    ) -> Result<(), sqlx::Error> {
+        let grants = sqlx::query!(
+            r#"SELECT id, principal_id, granted_at, least(expires_at, revoked_at) AS "until!"
                FROM crucible_trust_grants WHERE namespace = $1"#,
             namespace,
         )
         .fetch_all(&mut *connection)
-        .await?
-        .into_iter()
-        .map(|grant| Grant {
-            principal: grant.principal_id,
-            from: grant.granted_at,
-            until: grant.until,
-        })
-        .collect();
+        .await?;
+        for grant in grants {
+            self.grants.push(Grant {
+                id: grant.id,
+                principal: self.sources.id(Source::Principal(grant.principal_id)),
+                from: grant.granted_at,
+                until: grant.until,
+            });
+        }
+        let distrusts = sqlx::query!(
+            r#"SELECT principal_id, max(distrusted_at) AS "at!"
+               FROM crucible_distrusts WHERE namespace = $1 GROUP BY principal_id"#,
+            namespace,
+        )
+        .fetch_all(connection)
+        .await?;
+        for distrust in distrusts {
+            let principal = self.sources.id(Source::Principal(distrust.principal_id));
+            self.distrusted.insert(principal, distrust.at);
+        }
+        Ok(())
+    }
 
+    /// Reads what supports the accepted facts. Returns every link between a
+    /// fact and an episode.
+    async fn load_sources(
+        &mut self,
+        connection: &mut PgConnection,
+        namespace: &str,
+    ) -> Result<Vec<(Uuid, Uuid)>, sqlx::Error> {
         let links = sqlx::query!(
-            r#"SELECT s.fact_id, s.episode_id,
+            r#"SELECT s.fact_id, s.episode_id, s.created_at, e.principal_id, e.source,
                       e.ingestion_mode IN ('live_mcp_capture', 'agent_observation') AS "recorded!"
                FROM crucible_fact_sources s
                JOIN crucible_episodes e ON e.id = s.episode_id
                WHERE s.namespace = $1 AND e.deleted_at IS NULL"#,
             namespace,
         )
-        .fetch_all(&mut *connection)
+        .fetch_all(connection)
         .await?;
-        history.links = links
+        let positions: HashMap<Uuid, usize> = self
+            .facts
             .iter()
-            .filter(|link| link.recorded)
-            .map(|link| (link.fact_id, link.episode_id))
+            .enumerate()
+            .map(|(position, fact)| (fact.id, position))
             .collect();
-        let sources: Vec<_> = links
-            .iter()
-            .map(|link| (link.fact_id, link.episode_id))
-            .collect();
-        history.load_given(connection, namespace, &sources).await?;
-        Ok(history)
+        let mut all = Vec::with_capacity(links.len());
+        for link in links {
+            all.push((link.fact_id, link.episode_id));
+            if link.recorded {
+                self.links.push((link.fact_id, link.episode_id));
+            } else if let Some(&fact) = positions.get(&link.fact_id) {
+                let source = link
+                    .principal_id
+                    .map_or(Source::System(link.source), Source::Principal);
+                self.seeded.push(Seeded {
+                    at: link.created_at,
+                    fact,
+                    source: self.sources.id(source),
+                });
+            }
+        }
+        Ok(all)
     }
 
     /// Works out from the audit log which facts each principal was given,
@@ -254,10 +382,12 @@ impl History {
         let mut principals: Vec<String> = self
             .records
             .iter()
-            .map(|record| record.principal.clone())
+            .map(|record| record.principal)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .map(|id| self.sources.get(id).name().to_owned())
             .collect();
         principals.sort_unstable();
-        principals.dedup();
         let given = sqlx::query!(
             r#"SELECT a.principal_id, (item ->> 'id')::uuid AS "item!", min(a.occurred_at) AS "at!"
                FROM crucible_audit_log a CROSS JOIN LATERAL jsonb_array_elements(a.items) AS item
@@ -269,9 +399,10 @@ impl History {
         .fetch_all(connection)
         .await?;
         for row in given {
+            let principal = self.sources.id(Source::Principal(row.principal_id));
             for &key in tells.get(&row.item).into_iter().flatten() {
                 self.given
-                    .entry((row.principal_id.clone(), key))
+                    .entry((principal, key))
                     .and_modify(|at| *at = row.at.min(*at))
                     .or_insert(row.at);
             }

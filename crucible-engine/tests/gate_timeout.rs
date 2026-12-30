@@ -22,7 +22,7 @@ async fn a_slow_database_rejects_in_time_and_the_gate_recovers() {
     drop(pool.acquire().await.expect("connect"));
     let gate = Gate::new(config(), pool);
     let setup = Setup::new("low", FLOORS).await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &setup.namespace, "established").await;
 
     let mut owner = owner().await;
     let mut lock = owner.begin().await.expect("begin");

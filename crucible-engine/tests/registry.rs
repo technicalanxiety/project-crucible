@@ -3,7 +3,7 @@
 mod support;
 
 use sqlx::{Executor, PgConnection};
-use support::{app, declare_namespace, declare_pack, owner, unique};
+use support::{app, declare_namespace, declare_pack, owner, record_agent, unique};
 
 const REASONS: &str = r#"{"sensitivity_reason": "r", "confidence_reasons": {"episodic": "r", "semantic": "r", "procedural": "r"}}"#;
 
@@ -164,48 +164,31 @@ async fn two_packs_can_define_the_same_role_class() {
 
 #[tokio::test]
 #[ignore = "needs scripts/phase0/integration-test.sh"]
-async fn invalid_trust_records_are_refused_and_new_ones_start_unverified() {
+async fn invalid_trust_records_are_refused() {
     let mut owner = owner().await;
+    let pack = declare_pack(&mut owner).await;
+    let namespace = declare_namespace(&mut owner, &pack, "low", [0.8, 0.6, 0.4]).await;
+    let principal = record_agent(&mut owner, &namespace, "unverified").await;
 
-    for (columns, values, constraint) in [
-        ("principal_type", "'robot'", "principal_type_check"),
-        (
-            "principal_type, trust_tier",
-            "'agent', 'trusted'",
-            "trust_tier_check",
-        ),
-        (
-            "principal_type, corroboration_count",
-            "'agent', -1",
-            "corroboration_count_check",
-        ),
-        (
-            "principal_type, contradiction_count",
-            "'agent', -1",
-            "contradiction_count_check",
-        ),
+    let robot = "INSERT INTO crucible_principals (principal_id, principal_type)
+                 VALUES ('invalid', 'robot')";
+    let refused = refusal(&mut owner, robot).await;
+    assert!(refused.contains("principal_type_check"), "{refused}");
+    for (change, constraint) in [
+        ("trust_tier = 'trusted'", "trust_tier_check"),
+        ("confirmed_facts = -1", "confirmed_facts_check"),
+        ("independent_sources = -1", "independent_sources_check"),
+        ("contradicted_facts = -1", "contradicted_facts_check"),
     ] {
         let refused = refusal(
             &mut owner,
             &format!(
-                "INSERT INTO crucible_principal_trust (principal_id, {columns})
-                 VALUES ('{}', {values})",
-                unique("principal")
+                "UPDATE crucible_principal_trust SET {change} WHERE principal_id = '{principal}'"
             ),
         )
         .await;
         assert!(refused.contains(constraint), "{refused}, not {constraint}");
     }
-
-    let tier: String = sqlx::query_scalar(
-        "INSERT INTO crucible_principal_trust (principal_id, principal_type)
-         VALUES ($1, 'agent') RETURNING trust_tier",
-    )
-    .bind(unique("principal"))
-    .fetch_one(&mut owner)
-    .await
-    .expect("insert principal");
-    assert_eq!(tier, "unverified");
 }
 
 #[tokio::test]
@@ -220,7 +203,7 @@ async fn the_engine_role_can_read_but_not_change_registries() {
         "crucible_predicate_packs",
         "crucible_namespaces",
         "crucible_role_classes",
-        "crucible_principal_trust",
+        "crucible_principals",
     ] {
         app.execute(format!("SELECT * FROM {table}").as_str())
             .await

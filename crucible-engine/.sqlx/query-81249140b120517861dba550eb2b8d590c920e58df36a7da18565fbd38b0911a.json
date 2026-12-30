@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.id, s.name AS subject, f.predicate, o.name AS \"object?\", f.object_value,\n                      f.superseded_by\n               FROM crucible_facts f\n               JOIN crucible_entities s ON s.id = f.subject_id\n               LEFT JOIN crucible_entities o ON o.id = f.object_id\n               WHERE f.namespace = $1",
+  "query": "SELECT f.id, s.name AS subject, f.predicate, o.name AS \"object?\", f.object_value,\n                      d.settled_at AS \"settled_at?\", d.verdict AS \"verdict?\"\n               FROM crucible_facts f\n               JOIN crucible_entities s ON s.id = f.subject_id\n               LEFT JOIN crucible_entities o ON o.id = f.object_id\n               LEFT JOIN crucible_settlements d ON d.fact_id = f.id\n               WHERE f.namespace = $1",
   "describe": {
     "columns": [
       {
@@ -30,8 +30,13 @@
       },
       {
         "ordinal": 5,
-        "name": "superseded_by",
-        "type_info": "Uuid"
+        "name": "settled_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "verdict?",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -45,8 +50,9 @@
       false,
       false,
       true,
-      true
+      false,
+      false
     ]
   },
-  "hash": "c30a4216953696b8c29debf623ef87887efe5c3f92661348f4e9d70726ff91d8"
+  "hash": "81249140b120517861dba550eb2b8d590c920e58df36a7da18565fbd38b0911a"
 }

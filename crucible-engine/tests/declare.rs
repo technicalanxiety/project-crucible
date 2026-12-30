@@ -150,8 +150,9 @@ async fn the_operator_can_declare_but_not_change_or_escalate() {
         "UPDATE crucible_role_classes SET default_min_trust_tier = 'unverified'",
         "UPDATE crucible_predicates SET single_valued = false",
         "UPDATE crucible_principal_trust SET trust_tier = 'established'",
-        "INSERT INTO crucible_principal_trust (principal_id, principal_type, trust_tier)
-         VALUES ('p', 'agent', 'established')",
+        "INSERT INTO crucible_principal_trust (principal_id, namespace, trust_tier, confirmed_facts,
+             independent_sources, contradicted_facts, evidence)
+         VALUES ('p', 'n', 'established', 9, 9, 0, '{}')",
         "INSERT INTO crucible_predicate_packs (pack, description, created_at)
          VALUES ('backdated', 'd', '2000-01-01')",
         "SELECT content FROM crucible_episodes",

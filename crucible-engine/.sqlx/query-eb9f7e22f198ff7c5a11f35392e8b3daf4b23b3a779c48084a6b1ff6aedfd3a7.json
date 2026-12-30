@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.principal_type, t.trust_tier AS \"earned_tier?\",\n                  g.trust_tier AS \"granted_tier?\"\n           FROM crucible_principals p\n           LEFT JOIN crucible_principal_trust t\n               ON t.principal_id = p.principal_id AND t.namespace = $2\n           LEFT JOIN crucible_trust_grants g\n               ON g.principal_id = p.principal_id AND g.namespace = $2\n               AND g.revoked_at IS NULL AND g.expires_at > now()\n           WHERE p.principal_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "earned_tier?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "granted_tier?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "eb9f7e22f198ff7c5a11f35392e8b3daf4b23b3a779c48084a6b1ff6aedfd3a7"
+}

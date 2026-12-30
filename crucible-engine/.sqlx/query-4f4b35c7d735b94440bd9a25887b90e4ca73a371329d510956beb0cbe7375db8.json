@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crucible_principal_trust\n                 (principal_id, namespace, trust_tier, confirmed_facts, independent_sources,\n                  contradicted_facts, first_confirmed_at, evidence)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n             ON CONFLICT (principal_id, namespace) DO UPDATE\n             SET trust_tier = $3, confirmed_facts = $4, independent_sources = $5,\n                 contradicted_facts = $6, first_confirmed_at = $7, evidence = $8,\n                 calculated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Timestamptz",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4f4b35c7d735b94440bd9a25887b90e4ca73a371329d510956beb0cbe7375db8"
+}

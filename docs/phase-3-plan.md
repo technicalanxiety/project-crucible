@@ -20,8 +20,8 @@ This is the working plan for Phase 3 and the only place its status is tracked. T
 | 2 | Permission to record, enforced by the database | Done |
 | 3 | `crucible_learn` | Done |
 | 4 | Calibration: accepting facts | Done |
-| 5 | Earned trust | Next |
-| 6 | Disputes | Not started |
+| 5 | Earned trust | Done |
+| 6 | Disputes | Next |
 | 7 | Proof and measurements | Not started |
 
 Steps run as before: in order, each ending with its checks passing, this table updated and one commit to `main`.

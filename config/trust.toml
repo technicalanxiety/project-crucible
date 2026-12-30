@@ -1,0 +1,20 @@
+# What a principal needs in one namespace to earn each trust tier. Calibration
+# reads this file when it starts and refuses to start if anything is missing,
+# unknown or contradictory. README.md, "How Trust Is Earned", explains the terms.
+# These are starting points, not measured values.
+
+[corroborated]
+# Facts it stated that another trusted source supports.
+confirmed_facts = 3
+# How many different trusted sources confirmed them.
+independent_sources = 2
+# Confirmed facts needed for each one settled as wrong.
+confirmed_per_contradicted = 5
+# Days since its first confirmed fact.
+minimum_days = 0
+
+[established]
+confirmed_facts = 10
+independent_sources = 3
+confirmed_per_contradicted = 10
+minimum_days = 30

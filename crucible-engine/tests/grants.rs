@@ -79,13 +79,13 @@ async fn a_grant_opens_one_namespace_until_it_is_revoked() {
 
     // The ledger still records only what was earned.
     let tier: String = sqlx::query_scalar(
-        "SELECT trust_tier FROM crucible_principal_trust WHERE principal_id = $1",
+        "SELECT coalesce(max(trust_tier), 'nothing') FROM crucible_principal_trust WHERE principal_id = $1",
     )
     .bind(&agent)
     .fetch_one(&mut operator)
     .await
     .expect("ledger");
-    assert_eq!(tier, "unverified");
+    assert_eq!(tier, "nothing");
 
     revoke(&mut operator, &agent, &setup.namespace, "done", "ben")
         .await
@@ -102,7 +102,7 @@ async fn a_grant_opens_one_namespace_until_it_is_revoked() {
 async fn an_expired_grant_gives_nothing() {
     let setup = Setup::new("high", FLOORS).await;
     let mut owner = owner().await;
-    let agent = record_agent(&mut owner, "unverified").await;
+    let agent = record_agent(&mut owner, &setup.namespace, "unverified").await;
     // Only the owner can set the time a grant was made.
     sqlx::query(
         "INSERT INTO crucible_trust_grants
@@ -198,7 +198,7 @@ async fn the_preview_matches_what_the_gate_then_does() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn mistaken_grants_are_refused_and_explained() {
     let setup = Setup::new("high", FLOORS).await;
-    let agent = record_agent(&mut owner().await, "unverified").await;
+    let agent = record_agent(&mut owner().await, &setup.namespace, "unverified").await;
     let good = new_grant(&agent, &setup.namespace);
     let mut operator = operator().await;
 
@@ -253,7 +253,7 @@ async fn mistaken_grants_are_refused_and_explained() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn the_database_enforces_the_limits_on_the_operator_role() {
     let setup = Setup::new("high", FLOORS).await;
-    let agent = record_agent(&mut owner().await, "unverified").await;
+    let agent = record_agent(&mut owner().await, &setup.namespace, "unverified").await;
     let mut operator = operator().await;
     let insert = |columns: &str, values: &str| {
         format!(
@@ -321,7 +321,7 @@ async fn the_engine_can_see_grants_but_not_make_or_explain_them() {
          VALUES ('p', 'n', 'r', 'g', now())",
         "UPDATE crucible_trust_grants SET revoke_reason = 'r'",
         "SELECT reason FROM crucible_trust_grants",
-        "INSERT INTO crucible_principal_trust (principal_id, principal_type) VALUES ('p', 'agent')",
+        "INSERT INTO crucible_principals (principal_id, principal_type) VALUES ('p', 'agent')",
     ] {
         assert!(denied(&mut app, statement).await, "{statement}");
     }

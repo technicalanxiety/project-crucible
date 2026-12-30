@@ -10,14 +10,16 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use crucible_engine::{
+    calibrate::{TrustConfig, TrustConfigError},
     db::{ConnectError, connect},
-    gate::{Depth, GateConfig, GateConfigError, PrincipalType},
+    gate::{Depth, GateConfig, GateConfigError, PrincipalType, TrustTier},
     operator::{
         OperatorError,
         audit::{self, Entry, Filter},
         declare,
         grants::{self, MAX_DAYS, NewGrant, RecordedGrant},
         read_file, seed,
+        trust::{self, TrustRecord},
     },
 };
 use sqlx::PgConnection;
@@ -121,6 +123,24 @@ enum Trust {
         reason: String,
         #[command(flatten)]
         operator: Operator,
+        /// Also withdraw everything it has recorded there so far, and the trust
+        /// that others earned from it. Works without a grant too
+        #[arg(long)]
+        distrust: bool,
+        /// Do not ask for confirmation before --distrust
+        #[arg(long, requires = "distrust")]
+        yes: bool,
+    },
+    /// Show what a principal has earned in each namespace, and why
+    Show {
+        principal_id: String,
+        /// The trust rules, used to show what the next tier needs
+        #[arg(
+            long,
+            env = "CRUCIBLE_TRUST_CONFIG",
+            default_value = "config/trust.toml"
+        )]
+        trust_config: PathBuf,
     },
     /// List active grants
     List {
@@ -152,6 +172,8 @@ enum CliError {
     Connect(#[from] ConnectError),
     #[error(transparent)]
     GateConfig(#[from] GateConfigError),
+    #[error(transparent)]
+    TrustConfig(#[from] TrustConfigError),
     #[error(transparent)]
     Operator(#[from] OperatorError),
     #[error("cancelled; nothing was changed")]
@@ -217,13 +239,13 @@ async fn run(command: Command) -> Result<(), CliError> {
             .collect();
             report(&added, "Everything in the file is already loaded");
         }
-        Command::Trust(command) => trust(command).await?,
+        Command::Trust(command) => manage_trust(command).await?,
         Command::Audit(command) => read_audit(command).await?,
     }
     Ok(())
 }
 
-async fn trust(command: Trust) -> Result<(), CliError> {
+async fn manage_trust(command: Trust) -> Result<(), CliError> {
     match command {
         Trust::Grant {
             principal_id,
@@ -264,6 +286,42 @@ async fn trust(command: Trust) -> Result<(), CliError> {
             namespace,
             reason,
             operator,
+            distrust: true,
+            yes,
+        } => {
+            println!(
+                "Everything {principal_id:?} has recorded in {namespace:?} so far will be hidden, \
+                 and will support no facts and nobody's trust. This cannot be undone."
+            );
+            if !yes && !confirm("Withdraw all trust? Type yes to continue: ") {
+                return Err(CliError::Cancelled);
+            }
+            let mut connection = open().await?;
+            let revoked = trust::distrust(
+                &mut connection,
+                &principal_id,
+                &namespace,
+                &reason,
+                &operator.name,
+            )
+            .await?;
+            println!(
+                "Withdrew all trust in {principal_id:?} in {namespace:?}{}. What it recorded \
+                 disappears at the next calibration",
+                if revoked {
+                    " and revoked its grant"
+                } else {
+                    ""
+                }
+            );
+        }
+        Trust::Revoke {
+            principal_id,
+            namespace,
+            reason,
+            operator,
+            distrust: false,
+            yes: _,
         } => {
             grants::revoke(
                 &mut open().await?,
@@ -274,6 +332,15 @@ async fn trust(command: Trust) -> Result<(), CliError> {
             )
             .await?;
             println!("Revoked the grant for \"{principal_id}\" in \"{namespace}\"");
+        }
+        Trust::Show {
+            principal_id,
+            trust_config,
+        } => {
+            let config = TrustConfig::load(&trust_config)?;
+            let mut connection = open().await?;
+            let record = trust::show(&mut connection, &principal_id).await?;
+            print_trust(&principal_id, &record, &config);
         }
         Trust::List { all } => {
             let grants = grants::list(&mut open().await?, all).await?;
@@ -349,6 +416,70 @@ const fn depth(depth: Option<Depth>) -> &'static str {
     match depth {
         Some(depth) => depth.as_str(),
         None => "nothing",
+    }
+}
+
+fn print_trust(principal_id: &str, record: &TrustRecord, config: &TrustConfig) {
+    let day = "%Y-%m-%d";
+    if record.earned.is_empty() {
+        println!(
+            "{principal_id:?} has earned no trust, and nothing it stated was settled as wrong"
+        );
+    }
+    for earned in &record.earned {
+        println!(
+            "{} {principal_id:?} in {:?}: {} (calculated {})",
+            earned.principal_type,
+            earned.namespace,
+            earned.tier.as_str(),
+            earned.calculated_at.format("%Y-%m-%d %H:%M UTC"),
+        );
+        println!(
+            "  confirmed facts: {}, by {} independent sources{}",
+            earned.merit.confirmed,
+            earned.merit.sources,
+            earned
+                .merit
+                .first_confirmed_at
+                .map(|first| format!(", since {}", first.format(day)))
+                .unwrap_or_default(),
+        );
+        for fact in &earned.confirmed {
+            println!("    {}  {:?}", fact.id, fact.statement);
+        }
+        println!("  settled as wrong: {}", earned.merit.contradicted);
+        for fact in &earned.contradicted {
+            println!("    {}  {:?}", fact.id, fact.statement);
+        }
+        let next = TrustTier::ALL.iter().find(|&&tier| tier > earned.tier);
+        if let Some((tier, needs)) = next.and_then(|&tier| Some((tier, config.needs(tier)?))) {
+            println!(
+                "  {} needs: {} confirmed facts by {} sources, {} confirmed for each wrong one, \
+                 and {} days since the first",
+                tier.as_str(),
+                needs.confirmed_facts,
+                needs.independent_sources,
+                needs.confirmed_per_contradicted,
+                needs.minimum_days,
+            );
+        }
+        for change in &earned.changes {
+            println!(
+                "  {}: {} to {}",
+                change.at.format("%Y-%m-%d %H:%M UTC"),
+                change.from,
+                change.to
+            );
+        }
+    }
+    for distrust in &record.distrusts {
+        println!(
+            "All trust in {:?} withdrawn by {} on {}: {}",
+            distrust.namespace,
+            distrust.by,
+            distrust.at.format(day),
+            distrust.reason
+        );
     }
 }
 

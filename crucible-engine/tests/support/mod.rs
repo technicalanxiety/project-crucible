@@ -3,6 +3,7 @@
 // Each test file uses a different part of this module.
 #![allow(dead_code)]
 
+pub mod calibrate;
 pub mod gate;
 pub mod mcp;
 pub mod think;
@@ -157,18 +158,36 @@ pub async fn declare_role(owner: &mut PgConnection, pack: &str, minimum_tier: &s
 }
 
 /// Records an agent in the trust ledger and returns its ID.
-pub async fn record_agent(owner: &mut PgConnection, tier: &str) -> String {
+///
+/// Calibrating a namespace that holds records replaces this with what the
+/// principal really earned.
+pub async fn record_agent(owner: &mut PgConnection, namespace: &str, tier: &str) -> String {
     let principal = unique("agent");
     sqlx::query(
-        "INSERT INTO crucible_principal_trust (principal_id, principal_type, trust_tier)
-         VALUES ($1, 'agent', $2)",
+        "INSERT INTO crucible_principals (principal_id, principal_type) VALUES ($1, 'agent')",
     )
     .bind(&principal)
+    .execute(&mut *owner)
+    .await
+    .expect("record principal");
+    set_earned(owner, &principal, namespace, tier).await;
+    principal
+}
+
+/// Sets what a known principal has earned in a namespace.
+pub async fn set_earned(owner: &mut PgConnection, principal: &str, namespace: &str, tier: &str) {
+    sqlx::query(
+        "INSERT INTO crucible_principal_trust
+             (principal_id, namespace, trust_tier, confirmed_facts, independent_sources,
+              contradicted_facts, evidence)
+         VALUES ($1, $2, $3, 0, 0, 0, '{}')",
+    )
+    .bind(principal)
+    .bind(namespace)
     .bind(tier)
     .execute(owner)
     .await
-    .expect("record principal");
-    principal
+    .expect("set tier");
 }
 
 /// Grants a principal trust in a namespace, as an operator would.

@@ -234,12 +234,13 @@ async fn look_up(pool: &PgPool, request: &Claim) -> Result<RegistryFacts, Lookup
             n.min_recording_tier        AS "recording_minimum_tier?",
             r.default_min_trust_tier    AS "role_minimum_tier?",
             p.principal_type            AS "principal_type?",
-            p.trust_tier                AS "trust_tier?",
+            t.trust_tier                AS "trust_tier?",
             g.id                        AS "grant_id?"
         FROM (SELECT 1) AS request
         LEFT JOIN crucible_namespaces n ON n.namespace = $1
         LEFT JOIN crucible_role_classes r ON r.pack = n.governing_pack AND r.role_class = $2
-        LEFT JOIN crucible_principal_trust p ON p.principal_id = $3
+        LEFT JOIN crucible_principals p ON p.principal_id = $3
+        LEFT JOIN crucible_principal_trust t ON t.principal_id = $3 AND t.namespace = $1
         LEFT JOIN crucible_trust_grants g
             ON g.principal_id = $3 AND g.namespace = $1
             AND g.revoked_at IS NULL AND g.expires_at > now()
@@ -267,13 +268,17 @@ async fn look_up(pool: &PgPool, request: &Claim) -> Result<RegistryFacts, Lookup
         }
         _ => None,
     };
-    let principal = match (row.principal_type, row.trust_tier) {
-        (Some(principal_type), Some(trust_tier)) => Some(PrincipalRecord {
+    let principal = match row.principal_type {
+        Some(principal_type) => Some(PrincipalRecord {
             principal_type: PrincipalType::parse(&principal_type)
                 .ok_or(LookupError::UnknownValue("principal type"))?,
-            trust_tier: tier(&trust_tier)?,
+            // Known, but without anything earned in this namespace.
+            trust_tier: row
+                .trust_tier
+                .as_deref()
+                .map_or(Ok(TrustTier::Unverified), tier)?,
         }),
-        _ => None,
+        None => None,
     };
 
     Ok(RegistryFacts {

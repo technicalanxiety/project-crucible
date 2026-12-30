@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crucible_settlements\n             (namespace, fact_id, replaced_by, verdict, reason, settled_by)\n         VALUES ($1, $2, $3, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c84abe5b7a47389a19e5a6b423309eb1e61ab84664c549895d0e85eb1c3beab0"
+}

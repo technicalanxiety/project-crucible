@@ -262,7 +262,7 @@ Trust starts with an operator and spreads only from there.
 
 **Accepting a fact.** A stated fact is hidden until a trusted source supports it. Only trusted sources count as its evidence, so receipts and ranking never include support from anyone else. The record a statement came with follows the same rule: callers can see it, at episodic depth, only if a trusted principal recorded it.
 
-**Credit.** A principal earns credit for a fact it stated when a trusted source other than itself supports the same fact, whichever came first. Two statements are the same fact if their subject, predicate and value match exactly. Each fact counts once.
+**Credit.** A principal earns credit for a fact it stated when a trusted source other than itself supports the same fact, whichever came first. Two statements are the same fact if their subject, predicate and value match exactly. Each fact counts once, and at most 100 of its sources count.
 
 **Repeating Crucible is not evidence.** The audit log shows what each principal was given. If it later states a fact it was given, directly or in an episode, that statement supports nothing and earns nothing.
 
@@ -277,7 +277,7 @@ These are starting points, not measured values. Calibration does not start if th
 
 **Recalculation.** Every calibration works through the namespace's full history in the order it was recorded: records, seeds, grants, settled disputes and withdrawn trust. The same history always gives the same result, and principals cannot keep each other's trust alive in a circle. Each change of tier is recorded with the counts and facts behind it.
 
-**Withdrawing trust.** Revoking a grant ends access, and what the principal vouched for stays. `trust revoke --distrust` also cancels everything the principal has recorded in the namespace so far: it no longer supports facts, earns credit or appears in answers. Use it when a principal turns out to be compromised.
+**Withdrawing trust.** Revoking a grant ends access, and what the principal vouched for stays. `trust revoke --distrust` also cancels everything the principal has recorded in the namespace so far: it no longer supports facts, earns credit or appears in answers. Use it when a principal turns out to be compromised. Its own access ends at once, and the next calibration removes the rest. Withdrawing cannot be undone, but the principal can start again from nothing.
 
 ### Disputes
 
@@ -287,6 +287,8 @@ An operator settles a dispute by naming the value that is right now, and saying 
 
 - **Outdated:** they were true and have since changed. Nobody loses anything.
 - **Wrong:** they were never true. This counts as a contradiction for every principal that stated one, unless it was repeating what Crucible gave it.
+
+A settlement covers everything observed until then, including what is recorded later. Seeing an old value again after that may mean it has changed back, so it is accepted as a new fact and can be a new dispute.
 
 The other values are superseded, never deleted. If a contradiction lowers a principal's earned tier, its grant in that namespace is revoked too. Content an operator seeded neither earns nor costs anybody trust.
 

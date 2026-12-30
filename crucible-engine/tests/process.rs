@@ -14,6 +14,7 @@ use serde_json::Value;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SHIPPED_GATE_CONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../config/gate.toml");
 const SHIPPED_RANKING_CONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../config/ranking.toml");
+const SHIPPED_TRUST_CONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../config/trust.toml");
 const TOKEN: &str = "process-token-0123456789-hunter2";
 
 fn engine(args: &[&str]) -> Command {
@@ -25,7 +26,8 @@ fn engine(args: &[&str]) -> Command {
         .env_remove("DATABASE_URL")
         .env_remove("CRUCIBLE_API_TOKEN")
         .env("CRUCIBLE_GATE_CONFIG", SHIPPED_GATE_CONFIG)
-        .env("CRUCIBLE_RANKING_CONFIG", SHIPPED_RANKING_CONFIG);
+        .env("CRUCIBLE_RANKING_CONFIG", SHIPPED_RANKING_CONFIG)
+        .env("CRUCIBLE_TRUST_CONFIG", SHIPPED_TRUST_CONFIG);
     command
 }
 
@@ -449,4 +451,11 @@ fn calibration_keeps_trying_until_stopped() {
     assert_eq!(once.status.code(), Some(1));
     assert!(!stderr(&once).contains("hunter2"));
     assert_eq!(run(&["calibrate", "--once"]).status.code(), Some(2));
+    // Broken trust rules stop it, whatever the database would say.
+    let broken = engine(&["calibrate", "--trust-config", "no-such-file"])
+        .env("DATABASE_URL", "postgres://app:hunter2@127.0.0.1:1/none")
+        .output()
+        .expect("run");
+    assert_eq!(broken.status.code(), Some(2));
+    assert!(stderr(&broken).contains("could not read trust configuration"));
 }

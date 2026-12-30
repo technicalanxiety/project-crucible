@@ -102,7 +102,7 @@ async fn every_answer_has_one_entry_that_explains_it() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn filters_narrow_the_list() {
     let example = Example::load().await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &example.namespace, "established").await;
     for depth in [Depth::Semantic, Depth::Episodic] {
         think(example.ask(&agent, depth, QUESTION)).await;
     }
@@ -148,7 +148,7 @@ async fn filters_narrow_the_list() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn entries_never_hold_the_query_or_memory() {
     let example = Example::load().await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &example.namespace, "established").await;
     let query = format!("{QUESTION} zanzibar");
     let answer = think(example.ask(&agent, Depth::Episodic, &query)).await;
     assert!(!answer.package.items.is_empty());

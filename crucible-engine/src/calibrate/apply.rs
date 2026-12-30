@@ -1,16 +1,18 @@
 //! Writes what a replay found, changing only what differs.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{
     Changes,
-    history::{History, KeyId, Object},
-    replay::{Evidence, Replay},
+    history::{History, Object},
+    replay::{Evidenced, FactId, Replay},
 };
-use crate::operator::seed::fact_statement;
+use crate::{gate::TrustTier, operator::seed::fact_statement};
 
 pub(super) async fn apply(
     connection: &mut PgConnection,
@@ -20,30 +22,34 @@ pub(super) async fn apply(
 ) -> Result<Changes, sqlx::Error> {
     let mut changes = Changes::default();
 
-    let mut facts: HashMap<KeyId, Uuid> = history
+    let new: Vec<&Evidenced> = replay.facts[history.facts.len()..]
+        .iter()
+        .filter(|fact| !fact.evidence.is_empty())
+        .collect();
+    let added = add_facts(connection, namespace, history, &new).await?;
+    changes.facts_accepted = new.len();
+    // None for a fact that nobody trusted supports, which is not recorded.
+    let mut added = added.into_iter();
+    let ids: Vec<Option<Uuid>> = replay
         .facts
         .iter()
-        .filter(|fact| fact.current)
-        .map(|fact| (fact.key, fact.id))
+        .enumerate()
+        .map(|(position, fact)| match history.facts.get(position) {
+            Some(recorded) => Some(recorded.id),
+            None if fact.evidence.is_empty() => None,
+            None => added.next(),
+        })
         .collect();
-    let mut new: Vec<(KeyId, &Vec<Evidence>)> = replay
-        .support
-        .iter()
-        .filter(|(key, _)| !facts.contains_key(key))
-        .map(|(&key, evidence)| (key, evidence))
-        .collect();
-    new.sort_unstable_by_key(|(key, _)| *key);
-    facts.extend(add_facts(connection, namespace, history, &new).await?);
-    changes.facts_accepted = new.len();
 
     let wanted: HashSet<(Uuid, Uuid)> = replay
-        .support
+        .facts
         .iter()
-        .flat_map(|(key, evidence)| {
-            let fact = facts[key];
-            evidence
+        .zip(&ids)
+        .filter_map(|(fact, id)| Some((fact, (*id)?)))
+        .flat_map(|(fact, id)| {
+            fact.evidence
                 .iter()
-                .map(move |evidence| (fact, evidence.record(history).episode))
+                .map(move |evidence| (id, evidence.record(history).episode))
         })
         .collect();
     let recorded: HashSet<(Uuid, Uuid)> = history.links.iter().copied().collect();
@@ -112,17 +118,178 @@ pub(super) async fn apply(
         .execute(&mut *connection)
         .await?;
     }
+    changes.tiers_changed = record_trust(connection, namespace, history, replay, &ids).await?;
     Ok(changes)
 }
 
-/// Adds facts, and any entity they name that is not known yet. An entity that
-/// is known keeps its type.
+/// How many facts of each kind the ledger names as evidence.
+const EVIDENCE: usize = 100;
+
+/// A row of the trust ledger.
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    tier: String,
+    confirmed: i32,
+    sources: i32,
+    contradicted: i32,
+    first_confirmed_at: Option<DateTime<Utc>>,
+    evidence: Value,
+}
+
+/// Brings the ledger up to date and ends the grants of those who lost a tier.
+/// Returns how many tiers changed.
+async fn record_trust(
+    connection: &mut PgConnection,
+    namespace: &str,
+    history: &History,
+    replay: &Replay,
+    ids: &[Option<Uuid>],
+) -> Result<usize, sqlx::Error> {
+    let recorded: BTreeMap<String, Row> = sqlx::query!(
+        "SELECT principal_id, trust_tier, confirmed_facts, independent_sources,
+                contradicted_facts, first_confirmed_at, evidence
+         FROM crucible_principal_trust WHERE namespace = $1",
+        namespace,
+    )
+    .fetch_all(&mut *connection)
+    .await?
+    .into_iter()
+    .map(|row| {
+        let recorded = Row {
+            tier: row.trust_tier,
+            confirmed: row.confirmed_facts,
+            sources: row.independent_sources,
+            contradicted: row.contradicted_facts,
+            first_confirmed_at: row.first_confirmed_at,
+            evidence: row.evidence,
+        };
+        (row.principal_id, recorded)
+    })
+    .collect();
+
+    let evidence = |facts: &[(DateTime<Utc>, FactId)]| {
+        let mut facts: Vec<_> = facts
+            .iter()
+            .filter_map(|&(at, fact)| Some((at, ids[fact]?)))
+            .collect();
+        // The ID settles the order of facts confirmed at the same moment.
+        facts.sort_unstable();
+        facts.truncate(EVIDENCE);
+        facts.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    // Sorted by name, and whoever is no longer in the replay has nothing left.
+    let nothing = Row {
+        tier: TrustTier::Unverified.as_str().to_owned(),
+        confirmed: 0,
+        sources: 0,
+        contradicted: 0,
+        first_confirmed_at: None,
+        evidence: json!({"confirmed": [], "contradicted": []}),
+    };
+    let mut wanted: BTreeMap<&str, (Option<&str>, Row)> = recorded
+        .keys()
+        .map(|principal| (principal.as_str(), (None, nothing.clone())))
+        .collect();
+    for (&principal, standing) in &replay.standings {
+        let row = Row {
+            tier: standing.tier.as_str().to_owned(),
+            confirmed: count(standing.merit.confirmed),
+            sources: count(standing.merit.sources),
+            contradicted: count(standing.merit.contradicted),
+            first_confirmed_at: standing.merit.first_confirmed_at,
+            evidence: json!({
+                "confirmed": evidence(&standing.confirmed),
+                "contradicted": evidence(&standing.contradicted),
+            }),
+        };
+        let name = history.sources.get(principal).name();
+        wanted.insert(name, (Some(&standing.principal_type), row));
+    }
+
+    let mut tiers_changed = 0;
+    for (principal, (principal_type, row)) in wanted {
+        let before = recorded.get(principal);
+        if before == Some(&row) {
+            continue;
+        }
+        if let Some(principal_type) = principal_type {
+            sqlx::query!(
+                "INSERT INTO crucible_principals (principal_id, principal_type) VALUES ($1, $2)
+                 ON CONFLICT DO NOTHING",
+                principal,
+                principal_type,
+            )
+            .execute(&mut *connection)
+            .await?;
+        }
+        sqlx::query!(
+            "INSERT INTO crucible_principal_trust
+                 (principal_id, namespace, trust_tier, confirmed_facts, independent_sources,
+                  contradicted_facts, first_confirmed_at, evidence)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (principal_id, namespace) DO UPDATE
+             SET trust_tier = $3, confirmed_facts = $4, independent_sources = $5,
+                 contradicted_facts = $6, first_confirmed_at = $7, evidence = $8,
+                 calculated_at = now()",
+            principal,
+            namespace,
+            row.tier,
+            row.confirmed,
+            row.sources,
+            row.contradicted,
+            row.first_confirmed_at,
+            row.evidence,
+        )
+        .execute(&mut *connection)
+        .await?;
+        let previous = before.map_or(nothing.tier.as_str(), |before| before.tier.as_str());
+        if previous != row.tier {
+            sqlx::query!(
+                "INSERT INTO crucible_trust_changes
+                     (principal_id, namespace, previous_tier, new_tier, confirmed_facts,
+                      independent_sources, contradicted_facts, evidence)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                principal,
+                namespace,
+                previous,
+                row.tier,
+                row.confirmed,
+                row.sources,
+                row.contradicted,
+                row.evidence,
+            )
+            .execute(&mut *connection)
+            .await?;
+            tiers_changed += 1;
+        }
+    }
+
+    if !replay.ended.is_empty() {
+        sqlx::query!(
+            "UPDATE crucible_trust_grants
+             SET revoked_by = 'calibration',
+                 revoke_reason = 'Stated something settled as wrong, and lost a trust tier'
+             WHERE id = ANY($1) AND revoked_at IS NULL",
+            &replay.ended,
+        )
+        .execute(connection)
+        .await?;
+    }
+    Ok(tiers_changed)
+}
+
+fn count(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+/// Adds facts and returns their IDs. Also adds any entity they name that is
+/// not known yet. An entity that is known keeps its type.
 async fn add_facts(
     connection: &mut PgConnection,
     namespace: &str,
     history: &History,
-    new: &[(KeyId, &Vec<Evidence>)],
-) -> Result<Vec<(KeyId, Uuid)>, sqlx::Error> {
+    new: &[&Evidenced],
+) -> Result<Vec<Uuid>, sqlx::Error> {
     if new.is_empty() {
         return Ok(Vec::new());
     }
@@ -135,7 +302,7 @@ async fn add_facts(
     let mut values = Vec::new();
     let mut statements = Vec::new();
     let mut valid_from = Vec::new();
-    for (key, evidence) in new {
+    for Evidenced { key, evidence } in new {
         let fact = history.keys.get(*key);
         let first = evidence[0].statement(history);
         entities.entry(&fact.subject).or_insert(&first.subject_type);
@@ -205,5 +372,5 @@ async fn add_facts(
     .await?
     .rows_affected();
     debug_assert_eq!(added, new.len() as u64);
-    Ok(new.iter().map(|(key, _)| *key).zip(ids).collect())
+    Ok(ids)
 }

@@ -10,7 +10,7 @@ use crucible_engine::{
 use sqlx::{Connection, PgConnection};
 use support::{
     app, authorize, declare_example, denied, gate::patient_gate, grant_trust, operator, owner,
-    record_agent, unique, visible_episodes,
+    record_agent, set_earned, unique, visible_episodes,
 };
 use uuid::Uuid;
 
@@ -86,7 +86,21 @@ async fn the_namespace_decides_who_may_record() {
         grant_trust(&granted, &namespace.namespaces[0].name).await;
     }
     let mut owner = owner().await;
-    let earned = record_agent(&mut owner, "established").await;
+    let earned = record_agent(
+        &mut owner,
+        &undeclared_tier.namespaces[0].name,
+        "established",
+    )
+    .await;
+    for namespace in [&anyone, &established] {
+        set_earned(
+            &mut owner,
+            &earned,
+            &namespace.namespaces[0].name,
+            "established",
+        )
+        .await;
+    }
     let stranger = unique("stranger");
 
     // Stranger, granted, established.

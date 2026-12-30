@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT governing_pack, now() AS \"now!\",\n                      ARRAY(SELECT predicate FROM crucible_predicates p\n                            WHERE p.pack = n.governing_pack AND single_valued)\n                          AS \"single_valued!\"\n               FROM crucible_namespaces n WHERE namespace = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "governing_pack",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "now!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "single_valued!",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "3bbffdeac6e79c12b2ca09837608e523489f7bee0411b96af8809f905438dbd5"
+}

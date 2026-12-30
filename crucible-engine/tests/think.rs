@@ -39,7 +39,7 @@ fn facts(answer: &Answer) -> Vec<&str> {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn each_depth_returns_its_own_kinds_of_memory() {
     let example = Example::load().await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &example.namespace, "established").await;
 
     for (depth, procedures, facts, episodes) in [
         (Depth::Procedural, 1, 0, 0),
@@ -109,7 +109,7 @@ async fn support_and_contradiction_decide_the_order_and_reach_the_receipt() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn the_same_request_gives_the_same_answer() {
     let example = Example::load().await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &example.namespace, "established").await;
 
     let first = think(example.ask(&agent, Depth::Episodic, QUESTION)).await;
     for _ in 0..5 {
@@ -132,7 +132,7 @@ async fn rejections_do_not_reveal_what_exists() {
     let mut unknown_role = rejected.clone();
     unknown_role.gate.role_class = "nobody".to_owned();
     let mut human = example.ask(
-        &record_agent(&mut owner().await, "established").await,
+        &record_agent(&mut owner().await, &example.namespace, "established").await,
         Depth::Procedural,
         QUESTION,
     );
@@ -167,7 +167,7 @@ async fn rejections_do_not_reveal_what_exists() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn limits_apply_and_are_reported() {
     let example = Example::load().await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &example.namespace, "established").await;
     let ask = || example.ask(&agent, Depth::Episodic, QUESTION);
 
     let two = thinker_with(&RANKING.replace("max_items = 20", "max_items = 2"));
@@ -202,7 +202,7 @@ async fn limits_apply_and_are_reported() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn any_query_text_is_safe() {
     let example = Example::load().await;
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &example.namespace, "established").await;
     for (query, found) in [
         ("", false),
         ("the of and", false),
@@ -240,7 +240,7 @@ async fn replaced_facts_and_other_namespaces_are_left_out() {
     settled.facts[1].replaces = Some("platform-team".to_owned());
     seed(&mut operator, &settled, "test").await.expect("seed");
 
-    let agent = record_agent(&mut owner().await, "established").await;
+    let agent = record_agent(&mut owner().await, &example.namespace, "established").await;
     let answer = think(example.ask(&agent, Depth::Semantic, "owned")).await;
     assert_eq!(facts(&answer), ["payments-api owned by payments-team"]);
     assert!(!answer.receipt.facts[0].active_contradiction);

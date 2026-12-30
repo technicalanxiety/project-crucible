@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, f.statement\n                   FROM crucible_principal_trust t\n                   CROSS JOIN LATERAL jsonb_array_elements_text(t.evidence -> $3::text)\n                       WITH ORDINALITY AS named (id, position)\n                   JOIN crucible_facts f ON f.id = named.id::uuid\n                   WHERE t.principal_id = $1 AND t.namespace = $2\n                   ORDER BY named.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "statement",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "414eb9ca1b7c14e43216c742e4771be3a8917965d28301f2bbe73355808ddd47"
+}

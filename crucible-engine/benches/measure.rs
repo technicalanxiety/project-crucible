@@ -180,9 +180,9 @@ async fn main() -> ExitCode {
         .expect("migrate");
     let mut owner = owner().await;
     let namespace = add_memory(&mut owner).await;
-    let granted = record_agent(&mut owner, "unverified").await;
+    let granted = record_agent(&mut owner, &namespace, "unverified").await;
     grant_trust(&granted, &namespace).await;
-    let established = record_agent(&mut owner, "established").await;
+    let established = record_agent(&mut owner, &namespace, "established").await;
 
     let pool = create_pool(&url("CRUCIBLE_APP_DATABASE_URL"), 0).expect("valid URL");
     drop(pool.acquire().await.expect("connect"));

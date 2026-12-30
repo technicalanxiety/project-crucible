@@ -23,7 +23,7 @@ use support::{
 async fn nothing_happens_without_a_record_of_it() {
     let example = Example::load().await;
     let mut owner = owner().await;
-    let agent = record_agent(&mut owner, "established").await;
+    let agent = record_agent(&mut owner, &example.namespace, "established").await;
 
     let mut lock = owner.begin().await.expect("begin");
     lock.execute("LOCK TABLE crucible_audit_log IN ACCESS EXCLUSIVE MODE")

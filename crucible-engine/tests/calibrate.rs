@@ -4,103 +4,22 @@ mod support;
 
 use std::time::Duration;
 
-use chrono::{TimeDelta, Utc};
 use crucible_engine::{
-    calibrate::{CalibrateError, Changes, calibrate},
-    gate::{Depth, Sensitivity, TrustTier},
-    learn::{Event, LearnRequest, Observation, Outcome, Record, Recorder, StatedFact},
-    operator::seed::seed,
+    calibrate::{CalibrateError, calibrate},
+    gate::Depth,
+    learn::StatedFact,
     think::Content,
 };
 use sqlx::{Connection, PgConnection};
 use support::{
-    calibrator, denied, example_seed,
-    gate::{app_pool, patient_gate},
-    grant_trust, operator, owner, record_agent,
+    calibrate::{
+        PATIENCE, calibrated, open_example, owned_by, pause_calibration, state, trust_config,
+    },
+    calibrator, denied, grant_trust, owner,
     think::{Example, think},
     unique,
 };
 use uuid::Uuid;
-
-const PATIENCE: Duration = Duration::from_secs(30);
-
-/// The example namespace, open to records from anyone.
-async fn open_example() -> Example {
-    let mut declaration = support::declare_example(Sensitivity::Low).await;
-    declaration.pack.name = unique("pack");
-    declaration.namespaces[0].name = unique("namespace");
-    declaration.namespaces[0].recording = Some(crucible_engine::operator::declare::Recording {
-        minimum_trust_tier: TrustTier::Unverified,
-        reason: "test".to_owned(),
-    });
-    let mut operator = operator().await;
-    crucible_engine::operator::declare::declare(&mut operator, &declaration, "test")
-        .await
-        .expect("declare");
-    let namespace = declaration.namespaces[0].name.clone();
-    seed(&mut operator, &example_seed(&namespace), "test")
-        .await
-        .expect("seed");
-    Example {
-        declaration,
-        namespace,
-    }
-}
-
-fn owned_by(subject: &str, owner: &str) -> StatedFact {
-    StatedFact {
-        subject: subject.to_owned(),
-        subject_type: "service".to_owned(),
-        predicate: "owned_by".to_owned(),
-        object: Some(owner.to_owned()),
-        object_type: Some("team".to_owned()),
-        value: None,
-    }
-}
-
-async fn state(example: &Example, principal: &str, facts: Vec<StatedFact>) {
-    let now = Utc::now();
-    let request = LearnRequest {
-        claim: example.ask(principal, Depth::Procedural, "").gate.claim(),
-        event: Event::new(
-            unique("event"),
-            now - TimeDelta::hours(1),
-            Record::Observation(Observation {
-                tool: "registry".to_owned(),
-                input: None,
-                output: "marmalade".into(),
-                outcome: Outcome::Succeeded,
-            }),
-            facts,
-            now,
-        )
-        .expect("valid event"),
-    };
-    let receipt = Recorder::new(patient_gate(), app_pool())
-        .record(request)
-        .await
-        .expect("record");
-    assert!(receipt.recorded);
-}
-
-/// Other tests calibrate too, so this only says that everything is done.
-async fn calibrated() -> Changes {
-    calibrate(&mut calibrator().await, PATIENCE)
-        .await
-        .expect("calibrate")
-}
-
-/// Keeps every calibration from running, including those of other tests, until
-/// the connection is dropped.
-async fn pause_calibration() -> PgConnection {
-    let mut holder = calibrator().await;
-    sqlx::query("SELECT pg_advisory_lock($1)")
-        .bind(0x6372_7563_6962_6c65_i64)
-        .execute(&mut holder)
-        .await
-        .expect("lock");
-    holder
-}
 
 /// What a trusted reader finds: each fact with its episodes and independent
 /// sources, and how many records.
@@ -139,9 +58,8 @@ async fn snapshot(owner: &mut PgConnection, namespace: &str) -> Vec<String> {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn a_fact_needs_a_trusted_source() {
     let example = open_example().await;
-    let trusted = unique("trusted");
-    // May read records as well as facts.
-    let reader = record_agent(&mut owner().await, "established").await;
+    let (reader, trusted) = (unique("reader"), unique("trusted"));
+    grant_trust(&reader, &example.namespace).await;
     let query = "checkout marmalade";
     let fact = || vec![owned_by("checkout", "search-team")];
 
@@ -318,7 +236,8 @@ async fn stopping_midway_loses_nothing() {
         .fetch_one(&mut connection)
         .await
         .expect("pid");
-    let work = tokio::spawn(async move { calibrate(&mut connection, PATIENCE).await });
+    let work =
+        tokio::spawn(async move { calibrate(&mut connection, &trust_config(), PATIENCE).await });
     let mut waited = false;
     for _ in 0..200 {
         waited = sqlx::query_scalar(
@@ -355,7 +274,7 @@ async fn stopping_midway_loses_nothing() {
 #[ignore = "needs scripts/phase0/integration-test.sh"]
 async fn only_one_calibration_runs_at_a_time() {
     let _paused = pause_calibration().await;
-    let error = calibrate(&mut calibrator().await, Duration::ZERO)
+    let error = calibrate(&mut calibrator().await, &trust_config(), Duration::ZERO)
         .await
         .expect_err("busy");
     assert!(matches!(error, CalibrateError::Busy), "{error}");
@@ -377,6 +296,15 @@ async fn each_role_keeps_to_its_own_work() {
          VALUES ('p', 'n', 'r', 'x', now())",
         "DELETE FROM crucible_stated_facts",
         "DELETE FROM crucible_facts",
+        "DELETE FROM crucible_principal_trust",
+        "UPDATE crucible_principals SET principal_type = 'human'",
+        "UPDATE crucible_trust_changes SET new_tier = 'established'",
+        "UPDATE crucible_trust_grants SET expires_at = now()",
+        "INSERT INTO crucible_distrusts (principal_id, namespace, reason, distrusted_by)
+         VALUES ('p', 'n', 'r', 'x')",
+        "INSERT INTO crucible_settlements (namespace, fact_id, replaced_by, verdict, reason,
+             settled_by)
+         VALUES ('n', gen_random_uuid(), gen_random_uuid(), 'wrong', 'r', 'x')",
     ] {
         assert!(denied(&mut calibrator, statement).await, "{statement}");
     }

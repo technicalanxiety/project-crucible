@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE crucible_trust_grants\n             SET revoked_by = 'calibration',\n                 revoke_reason = 'Stated something settled as wrong, and lost a trust tier'\n             WHERE id = ANY($1) AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f8ed064611c06ced70a17f4dc73aa9df76caf1d4aea871d2a802e582aac9816"
+}

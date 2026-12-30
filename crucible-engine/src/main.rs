@@ -5,7 +5,7 @@ use std::{net::SocketAddr, path::PathBuf, process::ExitCode, time::Duration};
 use clap::{Args, Parser, Subcommand};
 use crucible_engine::{
     api::{AccessToken, InvalidToken, Limits, router},
-    calibrate::{CalibrateError, Changes, calibrate},
+    calibrate::{CalibrateError, Changes, TrustConfig, TrustConfigError, calibrate},
     db::{ConnectError, InvalidDatabaseUrl, MIN_CONNECTIONS, connect, create_pool},
     gate::{Gate, GateConfig, GateConfigError},
     health::{HealthProbeError, probe_health},
@@ -58,6 +58,13 @@ enum Mode {
         /// Time between calibrations
         #[arg(long, default_value_t = 300, value_parser = clap::value_parser!(u64).range(1..=86_400))]
         interval_seconds: u64,
+        /// Trust rules
+        #[arg(
+            long,
+            env = "CRUCIBLE_TRUST_CONFIG",
+            default_value = "config/trust.toml"
+        )]
+        trust_config: PathBuf,
     },
     /// Check that a running engine is healthy
     Healthcheck {
@@ -128,6 +135,8 @@ enum EngineError {
     #[error(transparent)]
     Connect(#[from] ConnectError),
     #[error(transparent)]
+    TrustConfig(#[from] TrustConfigError),
+    #[error(transparent)]
     Calibrate(#[from] CalibrateError),
     #[error("health check failed: {0}")]
     Health(#[from] HealthProbeError),
@@ -141,6 +150,7 @@ impl EngineError {
             Self::InvalidUrl
             | Self::GateConfig(_)
             | Self::RankingConfig(_)
+            | Self::TrustConfig(_)
             | Self::DatabaseUrl(_)
             | Self::Token(_)
             | Self::MissingVariable(_)
@@ -185,18 +195,22 @@ async fn run(mode: Mode) -> Result<(), EngineError> {
         Mode::Calibrate {
             once,
             interval_seconds,
+            trust_config,
         } => {
+            let config = TrustConfig::load(&trust_config)?;
             let url = secret("DATABASE_URL")?;
             if !once {
-                return keep_calibrating(&url, Duration::from_secs(interval_seconds)).await;
+                return keep_calibrating(&url, &config, Duration::from_secs(interval_seconds))
+                    .await;
             }
-            let changes = calibrate_once(&url, PATIENCE).await?;
+            let changes = calibrate_once(&url, &config, PATIENCE).await?;
             println!(
-                "Calibrated: {} new records, {} facts accepted, evidence +{} -{}",
+                "Calibrated: {} new records, {} facts accepted, evidence +{} -{}, {} trust tiers changed",
                 changes.records,
                 changes.facts_accepted,
                 changes.evidence_added,
-                changes.evidence_removed
+                changes.evidence_removed,
+                changes.tiers_changed
             );
             Ok(())
         }
@@ -218,14 +232,22 @@ async fn run(mode: Mode) -> Result<(), EngineError> {
     }
 }
 
-async fn calibrate_once(url: &str, patience: Duration) -> Result<Changes, EngineError> {
+async fn calibrate_once(
+    url: &str,
+    config: &TrustConfig,
+    patience: Duration,
+) -> Result<Changes, EngineError> {
     let mut connection = connect(url, "crucible-calibrator").await?;
-    Ok(calibrate(&mut connection, patience).await?)
+    Ok(calibrate(&mut connection, config, patience).await?)
 }
 
 /// Calibrates until told to stop. A failure is logged and tried again next
 /// time, except one that only a change of configuration can fix.
-async fn keep_calibrating(url: &str, interval: Duration) -> Result<(), EngineError> {
+async fn keep_calibrating(
+    url: &str,
+    config: &TrustConfig,
+    interval: Duration,
+) -> Result<(), EngineError> {
     let stop = shutdown_signal().map_err(EngineError::Signals)?;
     tracing::info!(
         event = "calibrating",
@@ -234,7 +256,7 @@ async fn keep_calibrating(url: &str, interval: Duration) -> Result<(), EngineErr
     );
     let work = async {
         loop {
-            match calibrate_once(url, Duration::ZERO).await {
+            match calibrate_once(url, config, Duration::ZERO).await {
                 Ok(_) => {}
                 Err(error @ EngineError::Connect(ConnectError::InvalidUrl(_))) => return error,
                 Err(error) => tracing::error!(event = "calibration_failed", %error),
